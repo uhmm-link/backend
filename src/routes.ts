@@ -725,9 +725,7 @@ api.patch("/stacks/:id", (req: Request, res: Response) => {
     if (body?.password !== undefined) {
         const nextPassword = body.password === null ? "" : String(body.password);
         const existing = store.getStackAccess(stack.id);
-        const authed = getAuthenticatedUser(req);
-        const isOwner = !!authed?.id && (stack.creatorId ?? null) === authed.id;
-        if (existing && !isOwner) {
+        if (existing) {
             const current = typeof body?.currentPassword === "string" ? body.currentPassword : "";
             if (!verifyLinkPassword(current, existing.passwordHash, existing.passwordSalt))
                 return res.status(401).json({ error: "Current password is wrong" });

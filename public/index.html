@@ -223,6 +223,26 @@
     }
     .btn-action:hover { background: #cbd5e1; }
     .link-password-btn { flex-shrink: 0; white-space: nowrap; }
+    .link-password-wrap { position: relative; flex-shrink: 0; }
+    .link-password-panel {
+      position: fixed; z-index: 1000; width: 280px;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12); padding: 12px;
+    }
+    .link-password-title { font-size: 0.8rem; font-weight: 600; color: #334155; margin-bottom: 8px; }
+    .link-password-row { display: flex; align-items: center; gap: 6px; }
+    .link-password-input {
+      flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 6px;
+      padding: 8px 10px; font-size: 0.9rem; color: #0f172a; background: #fff;
+    }
+    .link-password-eye, .link-password-text-btn {
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #475569;
+      border-radius: 6px; height: 34px; padding: 0 8px; cursor: pointer; flex-shrink: 0;
+    }
+    .link-password-eye { width: 34px; display: inline-flex; align-items: center; justify-content: center; }
+    .link-password-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+    .link-password-error { color: #991b1b; font-size: 0.8rem; margin: 8px 0 0; }
+    .link-password-hint { color: #64748b; font-size: 0.75rem; margin: 8px 0 0; }
     .btn-action.danger { background: #fecaca; color: #dc2626; }
     .btn-action.danger:hover { background: #fca5a5; }
     .project-content { margin-left: 20px; }
@@ -1207,33 +1227,199 @@
     }
 
     function makeLinkPasswordButton(stackId) {
-      const btn = el('button', { className: 'btn-action link-password-btn', type: 'button', title: 'Optional password before swiping' }, 'Link password');
-      btn.onclick = async (e) => {
-        if (e) e.stopPropagation();
-        let required = false;
+      const wrap = el('div', { className: 'link-password-wrap' });
+      const toggle = el('button', { className: 'btn-action link-password-btn', type: 'button', title: 'Optional password before swiping' }, 'Link password');
+      const panel = el('div', { className: 'link-password-panel', style: 'display:none' });
+      let required = false;
+      let known = '';
+      let mode = 'masked';
+      let afterConfirm = 'shown';
+      let open = false;
+
+      function eyeSvg(crossed) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('width', '16');
+        svg.setAttribute('height', '16');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2');
+        svg.innerHTML = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (crossed ? '<path d="M4 4l16 16"/>' : '');
+        return svg;
+      }
+      function placePanel() {
+        const rect = toggle.getBoundingClientRect();
+        panel.style.top = (rect.bottom + 6) + 'px';
+        panel.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 296)) + 'px';
+      }
+      function errorMessage(err) {
         try {
-          const info = await fetchJSON(API + '/stacks/' + stackId);
-          required = !!info.passwordRequired;
+          const parsed = JSON.parse(err.message);
+          if (parsed.error) return parsed.error;
         } catch (_) {}
-        const currentPassword = required ? window.prompt('Current link password') : '';
-        if (required && !currentPassword) return;
-        const next = window.prompt('New link password. Leave empty to remove it.', '');
-        if (next === null) return;
-        try {
-          const saved = await fetchJSON(API + '/stacks/' + stackId, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: next, currentPassword: currentPassword || undefined })
-          });
-          if (saved.token) localStorage.setItem('uhmm_stack_access_' + stackId, saved.token);
-          else localStorage.removeItem('uhmm_stack_access_' + stackId);
-          btn.textContent = next.trim() ? 'Password on' : 'Link password';
-          alert(next.trim() ? 'Link password saved. Reviewers enter it before their name.' : 'Link password removed.');
-        } catch (_) {
-          alert('Could not update the link password.');
+        return 'Could not update the link password.';
+      }
+      async function checkCurrent(password) {
+        const res = await fetch(API + '/stacks/' + stackId + '/unlock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(JSON.stringify({ error: data.error || 'Wrong password' }));
+        if (data.token) localStorage.setItem('uhmm_stack_access_' + stackId, data.token);
+      }
+      function renderPanel() {
+        panel.innerHTML = '';
+        panel.appendChild(el('div', { className: 'link-password-title' }, 'Link password'));
+        const err = el('p', { className: 'link-password-error', style: 'display:none' });
+        const row = el('div', { className: 'link-password-row' });
+        const input = el('input', { className: 'link-password-input', autocomplete: 'off' });
+        const actions = el('div', { className: 'link-password-actions' });
+        function showError(message) {
+          err.style.display = 'block';
+          err.textContent = message;
         }
+        function addEye(crossed, onClick) {
+          const eye = el('button', { type: 'button', className: 'link-password-eye', title: crossed ? 'Show password' : 'Hide password' });
+          eye.appendChild(eyeSvg(crossed));
+          eye.onclick = (e) => { e.stopPropagation(); onClick(); };
+          row.appendChild(eye);
+        }
+        function addButton(label, onClick) {
+          const button = el('button', { type: 'button', className: 'link-password-text-btn' }, label);
+          button.onclick = async (e) => {
+            e.stopPropagation();
+            button.disabled = true;
+            try { await onClick(); } finally { button.disabled = false; }
+          };
+          actions.appendChild(button);
+        }
+        if (!required && mode !== 'editing') {
+          input.type = 'text';
+          input.placeholder = 'Password for this link';
+          row.appendChild(input);
+          addButton('Save', async () => {
+            const next = input.value.trim();
+            if (!next) { showError('Enter a password.'); return; }
+            try {
+              const saved = await fetchJSON(API + '/stacks/' + stackId, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: next })
+              });
+              if (saved.token) localStorage.setItem('uhmm_stack_access_' + stackId, saved.token);
+              required = true;
+              known = next;
+              mode = 'shown';
+              toggle.textContent = 'Password on';
+              renderPanel();
+            } catch (err) { showError(errorMessage(err)); }
+          });
+        } else if (mode === 'confirm') {
+          input.type = 'password';
+          input.placeholder = 'Current password';
+          row.appendChild(input);
+          addButton(afterConfirm === 'editing' ? 'Edit' : 'Show', async () => {
+            if (!input.value) { showError('Enter the current password.'); return; }
+            try {
+              await checkCurrent(input.value);
+              known = input.value;
+              mode = afterConfirm;
+              renderPanel();
+            } catch (err) { showError(errorMessage(err)); }
+          });
+        } else if (mode === 'editing') {
+          input.type = 'text';
+          input.value = known;
+          row.appendChild(input);
+          panel.appendChild(el('p', { className: 'link-password-hint' }, 'Clear the field and save to remove it.'));
+          addButton('Save', async () => {
+            const next = input.value.trim();
+            try {
+              const saved = await fetchJSON(API + '/stacks/' + stackId, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: next, currentPassword: known })
+              });
+              if (saved.token) localStorage.setItem('uhmm_stack_access_' + stackId, saved.token);
+              else localStorage.removeItem('uhmm_stack_access_' + stackId);
+              required = !!next;
+              known = next;
+              mode = required ? 'shown' : 'masked';
+              toggle.textContent = required ? 'Password on' : 'Link password';
+              renderPanel();
+            } catch (err) { showError(errorMessage(err)); }
+          });
+          addButton('Cancel', async () => { mode = known ? 'shown' : 'masked'; renderPanel(); });
+        } else if (known && mode === 'shown') {
+          input.type = 'text';
+          input.value = known;
+          input.readOnly = true;
+          row.appendChild(input);
+          addEye(false, () => { mode = 'masked'; renderPanel(); });
+          addButton('Edit', async () => { mode = 'editing'; renderPanel(); });
+        } else {
+          input.type = 'password';
+          input.value = '•••••';
+          input.readOnly = true;
+          row.appendChild(input);
+          addEye(true, () => {
+            if (known) { mode = 'shown'; renderPanel(); return; }
+            afterConfirm = 'shown';
+            mode = 'confirm';
+            renderPanel();
+          });
+          addButton('Edit', async () => {
+            if (known) { mode = 'editing'; renderPanel(); return; }
+            afterConfirm = 'editing';
+            mode = 'confirm';
+            renderPanel();
+          });
+        }
+        input.onclick = (e) => e.stopPropagation();
+        input.onkeydown = (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          const primary = actions.querySelector('button');
+          if (primary) primary.click();
+        };
+        panel.appendChild(row);
+        if (actions.childNodes.length) panel.appendChild(actions);
+        panel.appendChild(err);
+        if (mode === 'confirm' || mode === 'editing' || !required) input.focus();
+      }
+      toggle.onclick = async (e) => {
+        e.stopPropagation();
+        open = !open;
+        panel.style.display = open ? 'block' : 'none';
+        if (!open) return;
+        if (!required && !known) {
+          try {
+            const info = await fetchJSON(API + '/stacks/' + stackId);
+            required = !!info.passwordRequired;
+            toggle.textContent = required ? 'Password on' : 'Link password';
+          } catch (_) {}
+        }
+        renderPanel();
+        placePanel();
       };
-      return btn;
+      document.addEventListener('click', (e) => {
+        if (!open) return;
+        if (wrap.contains(e.target) || panel.contains(e.target)) return;
+        open = false;
+        panel.style.display = 'none';
+      });
+      window.addEventListener('resize', () => { if (open) placePanel(); });
+      wrap.appendChild(toggle);
+      document.body.appendChild(panel);
+      wrap.addEventListener('click', (e) => e.stopPropagation());
+      fetchJSON(API + '/stacks/' + stackId).then((info) => {
+        required = !!info.passwordRequired;
+        toggle.textContent = required ? 'Password on' : 'Link password';
+      }).catch(() => {});
+      return wrap;
     }
 
     function stackAccessTokenFor(url) {
