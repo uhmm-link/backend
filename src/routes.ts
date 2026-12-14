@@ -117,13 +117,17 @@ function stackAccessTokenFromRequest(req: Request): string {
     return typeof req.query.access === "string" ? req.query.access.trim() : "";
 }
 
-/** True when the stack has no swipe password, or the request presents a valid unlock token. */
+/** True when the stack has no swipe password, the caller owns it, or the request presents a valid unlock token. */
 function requestHasStackAccess(req: Request, stackId: string): boolean {
     const access = store.getStackAccess(stackId);
     if (!access) return true;
     const token = stackAccessTokenFromRequest(req);
-    if (!token) return false;
-    return verifyStackAccessToken(token, stackId, access.passwordHash);
+    if (token && verifyStackAccessToken(token, stackId, access.passwordHash)) return true;
+    const user = getAuthenticatedUser(req);
+    if (!user) return false;
+    if (store.isOperator(user.id)) return true;
+    const stack = store.getStack(stackId);
+    return !!stack && (stack.creatorId ?? null) === user.id;
 }
 
 function pushWebhookLog(entry: WebhookDeliveryLog): void {
