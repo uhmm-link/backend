@@ -93,6 +93,22 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .card-info-btn {
+      width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #475569;
+      font: 700 0.9rem/1 Georgia, serif; cursor: pointer;
+    }
+    .card-info-btn:hover { background: #e2e8f0; color: #0f172a; }
+    .card-info {
+      display: none; margin-top: 10px; padding: 10px 12px;
+      background: #f8fafc; border-radius: 8px; font-size: 0.85rem;
+      line-height: 1.45; color: #334155; word-break: break-word;
+    }
+    .card-info.open { display: block; }
+    .card-info p { margin: 0 0 8px; }
+    .card-info p:last-child { margin-bottom: 0; }
+    .card-info a { color: #2563eb; word-break: break-all; }
     .card .meta {
       font-size: 0.75rem;
       color: #64748b;
@@ -522,17 +538,66 @@
         }
         const content = document.createElement('div');
         content.className = 'content';
-        const displayText = ((card.meta && card.meta.ogTitle) || card.content || '').trim() || '';
-        if (displayText && /^https?:\/\//i.test(displayText)) {
+        const meta = card.meta || {};
+        const lines = (card.content || '').split('\n').map((line) => line.trim()).filter(Boolean);
+        const title = (meta.manufacturer || meta.ogTitle || lines[0] || '').trim();
+        const details = [];
+        if (meta.sourceUrl) details.push({ label: 'Quelle', href: meta.sourceUrl });
+        if (meta.shopUrl) details.push({ label: 'Shop', href: meta.shopUrl });
+        if (meta.original) details.push({ label: 'Datei', text: meta.original });
+        const caveats = Array.isArray(meta.caveats) ? meta.caveats : (meta.caveats ? [meta.caveats] : []);
+        caveats.forEach((note) => { if (note) details.push({ text: String(note) }); });
+        if (!details.length && lines.length > 1 && !meta.ogTitle) {
+          lines.slice(1).forEach((line) => details.push({ text: line }));
+        }
+        if (title && /^https?:\/\//i.test(title) && !details.length) {
           const a = document.createElement('a');
-          a.href = displayText;
+          a.href = title;
           a.target = '_blank';
           a.rel = 'noopener noreferrer';
-          a.textContent = displayText;
+          a.textContent = title;
           a.style.wordBreak = 'break-all';
           content.appendChild(a);
+        } else if (details.length) {
+          const head = document.createElement('div');
+          head.className = 'card-head';
+          head.appendChild(document.createTextNode(title));
+          const infoBtn = document.createElement('button');
+          infoBtn.type = 'button';
+          infoBtn.className = 'card-info-btn';
+          infoBtn.title = 'Details';
+          infoBtn.setAttribute('aria-label', 'Details');
+          infoBtn.textContent = 'i';
+          const pop = document.createElement('div');
+          pop.className = 'card-info';
+          details.forEach((item) => {
+            const p = document.createElement('p');
+            if (item.label) p.appendChild(document.createTextNode(item.label + ': '));
+            if (item.href) {
+              const a = document.createElement('a');
+              a.href = item.href;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = item.href;
+              p.appendChild(a);
+            } else {
+              p.appendChild(document.createTextNode(item.text || ''));
+            }
+            pop.appendChild(p);
+          });
+          const stop = (e) => e.stopPropagation();
+          infoBtn.addEventListener('pointerdown', stop);
+          infoBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            pop.classList.toggle('open');
+          });
+          pop.addEventListener('pointerdown', stop);
+          head.appendChild(infoBtn);
+          content.appendChild(head);
+          content.appendChild(pop);
         } else {
-          content.textContent = displayText;
+          content.textContent = title;
         }
         cardEl.appendChild(content);
         if (card.meta && (card.meta.ogDescription || card.meta.source)) {
