@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "env:init": "node scripts/env-init.mjs",
+    "env:storage:json": "node scripts/storage-mode.mjs json",
+    "env:storage:postgres": "node scripts/storage-mode.mjs postgres"
   },
   "dependencies": {
     "cors": "^2.8.5",

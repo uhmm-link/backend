@@ -8,25 +8,35 @@ import { api } from "./routes";
 const app = express();
 const PORT = process.env.PORT ?? 3000;
 
+const publicDir = path.join(__dirname, "..", "public");
+
 app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json({ limit: "50mb" }));
 app.use("/api", api);
 
-app.use(express.static(path.join(__dirname, "..", "public")));
+// HTML shells must be registered before express.static so paths like /r/... are never
+// mistaken for missing static files (and so behavior matches tsx dev and node dist).
 app.get("/", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "index.html"));
+  res.sendFile(path.join(publicDir, "index.html"));
 });
 app.get("/review/:projectId/:stackId", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "review.html"));
+  res.sendFile(path.join(publicDir, "review.html"));
 });
 app.get("/review/:stackId", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "review.html"));
+  res.sendFile(path.join(publicDir, "review.html"));
+});
+// Short review links (preferred for sharing)
+app.get("/r/:projectId/:stackId", (_req, res) => {
+  res.sendFile(path.join(publicDir, "review.html"));
+});
+app.get("/r/:stackId", (_req, res) => {
+  res.sendFile(path.join(publicDir, "review.html"));
 });
 // Scores: /scores/{projectId} | /scores/{projectId}/{stackId} | /scores/{projectId}/{stackId}/{sessionId}
 // Legacy: /scores/{stackId}/{sessionId} — scores.html parses path and fetches accordingly
 app.get(/^\/scores(\/.*)?$/, (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "scores.html"));
+  res.sendFile(path.join(publicDir, "scores.html"));
 });
 
 app.get("/health", (_req, res) => {
@@ -34,14 +44,17 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/webhook-test", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "webhook-test.html"));
+  res.sendFile(path.join(publicDir, "webhook-test.html"));
 });
+
+app.use(express.static(publicDir));
 
 initDb()
   .then(() => {
-    app.listen(PORT, () => {
+    const port = Number(PORT);
+    app.listen(port, "0.0.0.0", () => {
       const storage = process.env.DATABASE_URL ? "PostgreSQL" : "JSON";
-      console.log(`uhmm.link API http://localhost:${PORT} (storage: ${storage})`);
+      console.log(`uhmm.link API http://localhost:${port} (LAN: 0.0.0.0:${port}) (storage: ${storage})`);
     });
   })
   .catch((err) => {

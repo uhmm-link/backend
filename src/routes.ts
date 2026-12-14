@@ -54,6 +54,8 @@ type WebhookDeliveryLog = {
     createdAt: string;
     url: string;
     event: string;
+    stackId: string;
+    sessionId: string;
     status: "pending" | "delivered" | "failed";
     attempts: number;
     lastError?: string;
@@ -66,6 +68,8 @@ type EmailDeliveryLog = {
     to: string;
     subject: string;
     event: string;
+    stackId: string;
+    sessionId: string;
     status: "pending" | "delivered" | "failed";
     attempts: number;
     lastError?: string;
@@ -120,7 +124,12 @@ function isValidEmail(value: string): boolean {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-async function deliverWebhookWithRetries(url: string, payload: unknown, event: string): Promise<void> {
+async function deliverWebhookWithRetries(
+    url: string,
+    payload: unknown,
+    event: string,
+    ctx: { stackId: string; sessionId: string }
+): Promise<void> {
     const maxAttempts = 3;
     const baseDelayMs = 1000;
     const log: WebhookDeliveryLog = {
@@ -128,6 +137,8 @@ async function deliverWebhookWithRetries(url: string, payload: unknown, event: s
         createdAt: new Date().toISOString(),
         url,
         event,
+        stackId: ctx.stackId,
+        sessionId: ctx.sessionId,
         status: "pending",
         attempts: 0,
     };
@@ -199,6 +210,8 @@ async function deliverEmailWithRetries(opts: {
     html?: string;
     event: string;
     metadata?: Record<string, unknown>;
+    stackId: string;
+    sessionId: string;
 }): Promise<void> {
     const maxAttempts = 3;
     const delays = [10000, 30000];
@@ -208,6 +221,8 @@ async function deliverEmailWithRetries(opts: {
         to: opts.to,
         subject: opts.subject,
         event: opts.event,
+        stackId: opts.stackId,
+        sessionId: opts.sessionId,
         status: "pending",
         attempts: 0,
     };
@@ -334,7 +349,7 @@ api.post("/projects", (req: Request, res: Response) => {
     res.status(201).json(project);
 });
 
-// Update project label and/or callbackUrl
+// Update project label and/or callbackUrl and/or notificationEmail
 api.patch("/projects/:id", (req: Request, res: Response) => {
     if (!hasAccessToProject(req, req.params.id))
         return res.status(403).json({ error: "Forbidden" });
@@ -357,6 +372,16 @@ api.patch("/projects/:id", (req: Request, res: Response) => {
         if (!ok)
             return res.status(404).json({ error: "Project not found" });
         updates.callbackUrl = body.callbackUrl?.trim() || null;
+    }
+    if (body?.notificationEmail !== undefined) {
+        const nextEmail = body?.notificationEmail?.trim() || null;
+        if (nextEmail && !isValidEmail(nextEmail)) {
+            return res.status(400).json({ error: "notificationEmail must be a valid email" });
+        }
+        const ok = store.updateProjectNotificationEmail(req.params.id, nextEmail);
+        if (!ok)
+            return res.status(404).json({ error: "Project not found" });
+        updates.notificationEmail = nextEmail;
     }
     if (Object.keys(updates).length === 0)
         return res.status(400).json({ error: "No updates provided" });
@@ -414,19 +439,6 @@ api.patch("/settings/creator", (req: Request, res: Response) => {
     });
 });
 
-// Reorder projects (body: { projectIds: string[] })
-api.patch("/projects/reorder", (req: Request, res: Response) => {
-    const body = req.body;
-    const projectIds = Array.isArray(body?.projectIds) ? body.projectIds : [];
-    const creatorId = effectiveCreatorId(req, (req.query.creatorId as string) || undefined);
-    if (projectIds.length === 0)
-        return res.status(400).json({ error: "projectIds is required" });
-    const ok = store.reorderProjects(projectIds, creatorId);
-    if (!ok)
-        return res.status(400).json({ error: "Invalid projectIds" });
-    res.json({ ok: true });
-});
-
 // Reorder stacks inside a project (body: { stackIds: string[] })
 api.patch("/projects/:id/stacks/reorder", (req: Request, res: Response) => {
     const projectId = req.params.id;
@@ -439,6 +451,21 @@ api.patch("/projects/:id/stacks/reorder", (req: Request, res: Response) => {
     const ok = store.reorderStacks(projectId, stackIds);
     if (!ok)
         return res.status(400).json({ error: "Invalid stackIds" });
+    res.json({ ok: true });
+});
+
+// Reorder cards inside a stack (body: { cardIds: string[] })
+api.patch("/stacks/:id/cards/reorder", (req: Request, res: Response) => {
+    const stackId = req.params.id;
+    if (!hasAccessToStack(req, stackId))
+        return res.status(403).json({ error: "Forbidden" });
+    const body = req.body;
+    const cardIds = Array.isArray(body?.cardIds) ? body.cardIds : [];
+    if (cardIds.length === 0)
+        return res.status(400).json({ error: "cardIds is required" });
+    const ok = store.reorderCards(stackId, cardIds);
+    if (!ok)
+        return res.status(400).json({ error: "Invalid cardIds" });
     res.json({ ok: true });
 });
 
@@ -508,7 +535,7 @@ api.post("/deck", (req: Request, res: Response) => {
     }
     const proj = store.getProject(projectId);
     const baseUrl = getEffectiveBaseUrl(req, proj?.creatorId ?? creatorId);
-    const reviewUrl = `${baseUrl}/review/${projectId}/${stack.id}`;
+    const reviewUrl = `${baseUrl}/r/${projectId}/${stack.id}`;
     res.status(201).json({ stack, cards: created, reviewUrl });
 });
 
@@ -576,7 +603,7 @@ api.post("/stacks/from-folder", async (req: Request, res: Response) => {
         }
         res.status(201).json({
             stack,
-            link: stack.projectId ? `${baseUrl}/review/${stack.projectId}/${stack.id}` : `${baseUrl}/review/${stack.id}`,
+            link: stack.projectId ? `${baseUrl}/r/${stack.projectId}/${stack.id}` : `${baseUrl}/r/${stack.id}`,
             cards: store.getAllCardsByStack(stack.id).length,
         });
     }
@@ -757,6 +784,18 @@ api.get("/stacks/:id/scores-by-reviewer", (req: Request, res: Response) => {
     const proj = stack.projectId ? store.getProject(stack.projectId) : null;
     const creatorId = proj?.creatorId ?? stack.creatorId;
     const baseUrl = getEffectiveBaseUrl(req, creatorId);
+    const authenticated = getAuthenticatedUser(req);
+    const creatorUser =
+        creatorId && creatorId === authenticated?.id
+            ? authenticated
+            : creatorId
+              ? store.getUserById(creatorId)
+              : undefined;
+    const directReviewerName =
+        creatorUser?.name?.trim() ||
+            (creatorUser && "email" in creatorUser ? (creatorUser.email?.trim() || "") : "") ||
+            creatorId?.trim() ||
+            "Direct";
     const sessions = store.getSessionsByStack(stackId);
     const reviewers = sessions.map((sess) => {
         const rawScores = store.getScoresBySession(stackId, sess.sessionId);
@@ -777,7 +816,7 @@ api.get("/stacks/:id/scores-by-reviewer", (req: Request, res: Response) => {
         imageUrl: resolveCardImageUrl(c.imageUrl, baseUrl),
         decidedAt: c.decidedAt ?? "",
     }));
-    res.json({ stack, reviewers, directScores });
+    res.json({ stack, reviewers, directScores, directReviewerName });
 });
 
 // Add card to stack
@@ -877,12 +916,15 @@ api.post("/cards/:cardId/decision", (req: Request, res: Response) => {
 api.post("/scores", (req: Request, res: Response) => {
     const body = req.body;
     const stackId = body?.stackId?.trim();
-    const reviewerId = body?.reviewerId?.trim();
-    const reviewerName = body?.reviewerName?.trim();
+    const authenticated = getAuthenticatedUser(req);
+    const reviewerIdFromBody = body?.reviewerId?.trim();
+    const reviewerNameFromBody = body?.reviewerName?.trim();
     const sessionId = body?.sessionId?.trim();
     const decisions = body?.decisions;
     if (!stackId)
         return res.status(400).json({ error: "stackId is required" });
+    const reviewerId = authenticated?.id || reviewerIdFromBody;
+    const reviewerName = authenticated?.name || reviewerNameFromBody;
     if (!reviewerId)
         return res.status(400).json({ error: "reviewerId is required" });
     if (!reviewerName)
@@ -906,10 +948,19 @@ api.post("/scores", (req: Request, res: Response) => {
     const sid = stackId;
     const rid = reviewerId;
     const rname = reviewerName;
+    // Notifications should be reliable under retries. We'll only notify when
+    // the session transitions from "not complete" to "complete" (all cards decided).
+    const totalCardsInStack = store.getAllCardsByStack(stackId).length;
     const sessId = sessionId;
     const ok = store.recordScoresBatch(sid, rid, rname, sessId, valid);
     if (!ok)
         return res.status(404).json({ error: "Stack not found" });
+    // If the reviewer is logged in, automatically link this session to their account
+    // so it appears in account views without manually adding the scores URL.
+    const accountUserId = authenticated?.id;
+    if (accountUserId) {
+        store.addUserScoreLink(accountUserId, stackId, sessionId);
+    }
     const stack = store.getStack(stackId);
     const projectId = stack?.projectId ?? "";
     const proj = projectId ? store.getProject(projectId) : null;
@@ -918,9 +969,26 @@ api.post("/scores", (req: Request, res: Response) => {
     const scoresUrl = projectId
         ? `${baseUrl}/scores/${projectId}/${stackId}/${sessionId}`
         : `${baseUrl}/scores/${stackId}/${sessionId}`;
-    const approved = valid.filter((d) => d.decision === "approved").length;
-    const rejected = valid.filter((d) => d.decision === "rejected").length;
     const callbackUrl = stack ? store.getResolvedCallbackUrl(stack) : null;
+    const afterDecidedCount = store.getScoresBySession(stackId, sessionId).length;
+    const isComplete = totalCardsInStack > 0 && afterDecidedCount >= totalCardsInStack;
+
+    const sessionScoresForCounts = store.getScoresBySession(stackId, sessionId);
+    const approved = sessionScoresForCounts.filter((d) => d.decision === "approved").length;
+    const rejected = sessionScoresForCounts.filter((d) => d.decision === "rejected").length;
+
+    const hasWebhookPendingOrDelivered = callbackUrl
+        ? webhookDeliveryLogs.some(
+            (l) =>
+              l.stackId === stackId &&
+              l.sessionId === sessionId &&
+              l.event === "review.completed" &&
+              l.url === callbackUrl &&
+              (l.status === "pending" || l.status === "delivered")
+          )
+        : false;
+    const shouldDeliverWebhook = isComplete && callbackUrl && !hasWebhookPendingOrDelivered;
+
     if (callbackUrl) {
         const proj = projectId ? store.getProject(projectId) : null;
         const rawScores = store.getScoresBySession(stackId, sessionId);
@@ -943,27 +1011,44 @@ api.post("/scores", (req: Request, res: Response) => {
                     swipeTimeMs: sc.swipeTimeMs ?? null,
                 };
             });
-        const payload = {
-            event: "review.completed",
-            completedAt: new Date().toISOString(),
-            projectId: projectId || undefined,
-            projectLabel: proj?.label,
-            stackId,
-            stackLabel: stack?.label,
-            reviewerId,
-            sessionId,
-            reviewerName,
-            scoresUrl,
-            decisionsCount: valid.length,
-            approved,
-            rejected,
-            scores,
-        };
-        void deliverWebhookWithRetries(callbackUrl, payload, "review.completed");
+        if (shouldDeliverWebhook) {
+            const payload = {
+                event: "review.completed",
+                completedAt: new Date().toISOString(),
+                projectId: projectId || undefined,
+                projectLabel: proj?.label,
+                stackId,
+                stackLabel: stack?.label,
+                reviewerId,
+                sessionId,
+                reviewerName,
+                scoresUrl,
+                decisionsCount: rawScores.length,
+                approved,
+                rejected,
+                scores,
+            };
+            void deliverWebhookWithRetries(callbackUrl, payload, "review.completed", {
+                stackId,
+                sessionId,
+            });
+        }
     }
-    const creatorIdForNotifications = stack?.creatorId ?? (projectId ? store.getProject(projectId)?.creatorId : undefined);
-    const notificationEmail = store.getCreatorSettings(creatorIdForNotifications).notificationEmail?.trim();
-    if (notificationEmail && isValidEmail(notificationEmail)) {
+    const notificationEmail = stack ? store.getResolvedNotificationEmail(stack) : null;
+    const hasEmailPendingOrDelivered =
+        notificationEmail && isValidEmail(notificationEmail)
+            ? emailDeliveryLogs.some(
+                (l) =>
+                    l.stackId === stackId &&
+                    l.sessionId === sessionId &&
+                    l.event === "review.completed" &&
+                    l.to === notificationEmail &&
+                    (l.status === "pending" || l.status === "delivered")
+              )
+            : false;
+    const shouldDeliverEmail = isComplete && notificationEmail && isValidEmail(notificationEmail) && !hasEmailPendingOrDelivered;
+
+    if (shouldDeliverEmail) {
         const subject = `uhmm.link review completed: ${stack?.label || stackId}`;
         const text = [
             "A review has been completed.",
@@ -981,7 +1066,18 @@ api.post("/scores", (req: Request, res: Response) => {
             subject,
             text,
             event: "review.completed",
-            metadata: { stackId, sessionId, projectId: projectId || null, reviewerId, reviewerName, approved, rejected, scoresUrl },
+            metadata: {
+                stackId,
+                sessionId,
+                projectId: projectId || null,
+                reviewerId,
+                reviewerName,
+                approved,
+                rejected,
+                scoresUrl,
+            },
+            stackId,
+            sessionId,
         });
     }
     res.status(201).json({ scoresUrl });

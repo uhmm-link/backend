@@ -154,6 +154,24 @@ function runMigrations(s: DbState): DbState {
     stacks = stacks.map((st) => ({ ...st, order: (st as Stack & { order?: number }).order ?? orderMap.get(st.id) ?? 0 }));
   }
 
+  // Migration: cards without order -> assign order per stack by existing createdAt asc ordering.
+  const needsCardOrderMigration = cards.some((c) => (c as Card & { order?: number }).order === undefined);
+  if (needsCardOrderMigration) {
+    const byStack = new Map<string, Card[]>();
+    cards.forEach((c) => {
+      const list = byStack.get(c.stackId) ?? [];
+      list.push(c);
+      byStack.set(c.stackId, list);
+    });
+    const orderMap = new Map<string, number>();
+    byStack.forEach((stackCards) => {
+      stackCards
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+        .forEach((c, idx) => orderMap.set(c.id, idx));
+    });
+    cards = cards.map((c) => ({ ...c, order: (c as Card & { order?: number }).order ?? orderMap.get(c.id) ?? 0 }));
+  }
+
   return { projects, stacks, cards, scores, users, userScoreLinks, stackAssignments, creatorSettings };
 }
 

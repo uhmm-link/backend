@@ -2,19 +2,38 @@
 
 Express API + web UI for uhmm.link. Stores projects, stacks, cards, and scores. Serves the creator dashboard, review flow, and scores pages.
 
+**Production URL plan (apex human links, `/api` on same host):** [docs/PRODUCTION-ROUTING.md](../docs/PRODUCTION-ROUTING.md)
+
 **Full spec:** [docs/TECHNICAL-OUTLINE.md](docs/TECHNICAL-OUTLINE.md)
 
 ## Quick start
 
 ```bash
 npm install
-npm run dev    # http://localhost:3000
+npm run env:init    # optional: create backend/.env from .env.example (first time)
+npm run dev         # http://localhost:3000
 ```
 
-## Storage
+## Configuration (`.env`)
 
-- **Default (JSON):** No setup. Data in `data/uhmm.json`. Set `DATA_DIR` to override.
-- **PostgreSQL:** Set `DATABASE_URL` in `.env` for production.
+Config lives in **`backend/.env`** (next to `package.json`). It is gitignored — the repo ships **`.env.example`** instead.
+
+1. **First time:** `npm run env:init` (copies `.env.example` → `.env` only if `.env` is missing), or run `cp .env.example .env` yourself. The example leaves `DATABASE_URL` commented out, so **you are already on JSON file storage** — no `env:storage:*` command is required unless you want Postgres or are switching back from Postgres.
+2. **Restart** the server after any `.env` change.
+
+### Storage
+
+- **JSON (default)** if `DATABASE_URL` is **unset or empty:** data in `data/uhmm.json`. Override directory with `DATA_DIR`.
+- **PostgreSQL** if `DATABASE_URL` is set, e.g. `postgresql://USER:PASSWORD@localhost:5432/uhmm`.
+
+Optional — switch modes without hand-editing (then restart). You only need these when changing storage, not after a fresh `env:init`:
+
+```bash
+npm run env:storage:json       # remove DATABASE_URL from .env
+npm run env:storage:postgres  # add a DATABASE_URL placeholder if missing (edit credentials)
+```
+
+If `.env` does not exist yet, run `npm run env:init` first (or create `.env` manually).
 
 ## Reset to demo
 

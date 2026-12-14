@@ -27,6 +27,13 @@ function nextStackOrder(projectId: string): number {
   return maxOrder + 1;
 }
 
+function compareByOrderThenCreatedAtAsc<T extends { order?: number; createdAt: string }>(a: T, b: T): number {
+  const orderA = a.order ?? Number.POSITIVE_INFINITY;
+  const orderB = b.order ?? Number.POSITIVE_INFINITY;
+  if (orderA !== orderB) return orderA - orderB;
+  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+}
+
 export function createUser(data: {
   email: string;
   passwordHash: string;
@@ -61,14 +68,11 @@ export function getUserById(id: string): StoredUser | undefined {
 
 export function createProject(label?: string, creatorId?: string | null): Project {
   const s = getState();
-  const creatorProjects = s.projects.filter((p) => (p.creatorId ?? null) === (creatorId ?? null));
-  const maxOrder = creatorProjects.reduce((m, p) => Math.max(m, p.order ?? -1), -1);
   const proj: Project = {
     id: id(),
     label: label?.trim() || nextProjectLabel(),
     createdAt: new Date().toISOString(),
     creatorId: creatorId ?? null,
-    order: maxOrder + 1,
   };
   persist({
     ...s,
@@ -84,34 +88,14 @@ export function listProjects(creatorId?: string | null): Project[] {
     creatorId != null && creatorId !== ""
       ? projects.filter((p) => (p.creatorId ?? null) === creatorId)
       : projects;
-  return [...filtered].sort((a, b) => {
-    const orderA = a.order ?? Infinity;
-    const orderB = b.order ?? Infinity;
-    if (orderA !== orderB) return orderA - orderB;
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+  return [...filtered].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
 export function getProject(id: string): Project | undefined {
   return getState().projects.find((p) => p.id === id);
 }
 
-export function reorderProjects(projectIds: string[], creatorId?: string | null): boolean {
-  const s = getState();
-  const creatorProjects = s.projects.filter((p) => (p.creatorId ?? null) === (creatorId ?? null));
-  const idSet = new Set(projectIds);
-  if (projectIds.length !== idSet.size || projectIds.some((id) => !creatorProjects.find((p) => p.id === id))) {
-    return false;
-  }
-  const orderByProjectId = new Map<string, number>();
-  projectIds.forEach((id, i) => orderByProjectId.set(id, i));
-  const projects = s.projects.map((p) => {
-    const ord = orderByProjectId.get(p.id);
-    return ord !== undefined ? { ...p, order: ord } : p;
-  });
-  persist({ ...s, projects });
-  return true;
-}
+// Manual reordering removed.
 
 export function updateProjectLabel(projectId: string, label: string): string | null {
   const s = getState();
@@ -132,6 +116,17 @@ export function updateProjectCallbackUrl(projectId: string, callbackUrl: string 
   const projects = [...s.projects];
   const val = callbackUrl?.trim() || null;
   projects[idx] = { ...projects[idx], callbackUrl: val ?? undefined };
+  persist({ ...s, projects });
+  return true;
+}
+
+export function updateProjectNotificationEmail(projectId: string, notificationEmail: string | null): boolean {
+  const s = getState();
+  const idx = s.projects.findIndex((p) => p.id === projectId);
+  if (idx < 0) return false;
+  const projects = [...s.projects];
+  const val = notificationEmail?.trim() || null;
+  projects[idx] = { ...projects[idx], notificationEmail: val ?? undefined };
   persist({ ...s, projects });
   return true;
 }
@@ -211,6 +206,23 @@ export function getResolvedCallbackUrl(stack: Stack): string | null {
   return accountUrl || null;
 }
 
+function isValidNotificationEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/** Resolve notification email: project → account (project overrides if valid and populated). */
+export function getResolvedNotificationEmail(stack: Stack): string | null {
+  const proj = getProject(stack.projectId);
+  const projectEmail = proj?.notificationEmail?.trim();
+  if (projectEmail) {
+    if (isValidNotificationEmail(projectEmail)) return projectEmail;
+    /* invalid stored value — fall through to account */
+  }
+  const creatorId = proj?.creatorId ?? stack.creatorId;
+  const accountEmail = getCreatorSettings(creatorId).notificationEmail?.trim();
+  return accountEmail && isValidNotificationEmail(accountEmail) ? accountEmail : null;
+}
+
 export function updateStackLabel(stackId: string, label: string): string | null {
   const s = getState();
   const idx = s.stacks.findIndex((st) => st.id === stackId);
@@ -275,12 +287,7 @@ export function listStacks(projectId?: string): Stack[] {
   const stacks = projectId
     ? getState().stacks.filter((s) => s.projectId === projectId)
     : getState().stacks;
-  return [...stacks].sort((a, b) => {
-    const orderA = a.order ?? Infinity;
-    const orderB = b.order ?? Infinity;
-    if (orderA !== orderB) return orderA - orderB;
-    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-  });
+  return [...stacks].sort(compareByOrderThenCreatedAtAsc);
 }
 
 export function reorderStacks(projectId: string, stackIds: string[]): boolean {
@@ -411,6 +418,8 @@ export function createCard(
 ): Card | null {
   const stack = getStack(stackId);
   if (!stack) return null;
+  const existing = getState().cards.filter((c) => c.stackId === stackId);
+  const nextOrder = existing.reduce((m, c) => Math.max(m, c.order ?? -1), -1) + 1;
   const cardId = id();
   let imageUrl = data.imageUrl;
   if (imageUrl) {
@@ -428,6 +437,7 @@ export function createCard(
     imageUrl,
     meta: data.meta,
     createdAt: new Date().toISOString(),
+    order: nextOrder,
   };
   const s = getState();
   persist({
@@ -440,10 +450,7 @@ export function createCard(
 export function getCardsByStack(stackId: string): Card[] {
   return getState().cards
     .filter((c) => c.stackId === stackId && !c.decision)
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    );
+    .sort(compareByOrderThenCreatedAtAsc);
 }
 
 export function getCard(id: string): Card | undefined {
@@ -463,10 +470,28 @@ export function getScoresByStack(stackId: string): Card[] {
 export function getAllCardsByStack(stackId: string): Card[] {
   return getState().cards
     .filter((c) => c.stackId === stackId)
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    );
+    .sort(compareByOrderThenCreatedAtAsc);
+}
+
+export function reorderCards(stackId: string, cardIds: string[]): boolean {
+  const s = getState();
+  const stackCards = s.cards.filter((c) => c.stackId === stackId);
+  const idSet = new Set(cardIds);
+  if (
+    cardIds.length !== idSet.size ||
+    cardIds.length !== stackCards.length ||
+    cardIds.some((id) => !stackCards.find((c) => c.id === id))
+  ) {
+    return false;
+  }
+  const orderByCardId = new Map<string, number>();
+  cardIds.forEach((id, i) => orderByCardId.set(id, i));
+  const cards = s.cards.map((c) => {
+    const ord = orderByCardId.get(c.id);
+    return ord !== undefined ? { ...c, order: ord } : c;
+  });
+  persist({ ...s, cards });
+  return true;
 }
 
 export function getAllCardsByProject(projectId: string): Card[] {
@@ -572,22 +597,54 @@ export function recordScoresBatch(
   const stack = getStack(stackId);
   if (!stack) return false;
   const now = new Date().toISOString();
-  const newScores: Score[] = decisions.map((d) => ({
-    sessionId,
-    stackId,
-    reviewerId,
-    reviewerName,
-    cardId: d.cardId,
-    decision: d.decision,
-    decidedAt: d.decidedAt ?? now,
-    swipeTimeMs: d.swipeTimeMs ?? undefined,
-  }));
+
+  // De-duplicate incoming decisions by cardId; if the caller sends duplicates,
+  // the last one wins. This also helps make retries deterministic.
+  const incomingByCardId = new Map<
+    string,
+    { decision: "approved" | "rejected"; decidedAt: string; swipeTimeMs?: number }
+  >();
+  for (const d of decisions) {
+    if (!d?.cardId?.trim()) continue;
+    const decidedAt = typeof d.decidedAt === "string" ? d.decidedAt : now;
+    const swipeTimeMs = d.swipeTimeMs ?? undefined;
+    incomingByCardId.set(d.cardId, { decision: d.decision, decidedAt, swipeTimeMs });
+  }
+
+  const incomingCardIds = new Set(incomingByCardId.keys());
+
   const s = getState();
   const existingScores = s.scores ?? [];
+
+  // Remove existing scores for the same (stackId, sessionId, cardId) so this
+  // function can be safely re-run without creating duplicates.
+  const remaining = existingScores.filter(
+    (sc) =>
+      !(
+        sc.stackId === stackId &&
+        sc.sessionId === sessionId &&
+        incomingCardIds.has(sc.cardId)
+      )
+  );
+
+  const newScores: Score[] = Array.from(incomingByCardId.entries()).map(
+    ([cardId, d]) => ({
+      sessionId,
+      stackId,
+      reviewerId,
+      reviewerName,
+      cardId,
+      decision: d.decision,
+      decidedAt: d.decidedAt,
+      swipeTimeMs: d.swipeTimeMs,
+    })
+  );
+
   persist({
     ...s,
-    scores: [...existingScores, ...newScores],
+    scores: [...remaining, ...newScores],
   });
+
   return true;
 }
 

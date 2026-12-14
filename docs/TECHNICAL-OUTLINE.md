@@ -65,6 +65,8 @@ uhmm.link is a human-in-the-loop app for binary judgment (approved/rejected) on 
 | **Projects / Stacks** | List projects, stacks, cards. Filtered by role. |
 | **Scores** | View swipe results. Creators see all assignees; reviewers see only their own. |
 
+**UI note (mobile header):** The “filter projects by creator” control between these two tabs is still implemented as a tappable button that toggles the creator dropdown, but its caret/arrow icon is intentionally hidden for now (we may revisit the visual affordance later).
+
 ### Permissions
 
 | User | Projects/Stacks view | Scores view |
@@ -105,7 +107,22 @@ uhmm.link is a human-in-the-loop app for binary judgment (approved/rejected) on 
 - Optional: set password, set expiry (e.g. 7 days)
 - Relay returns `stackId`
 - Creator gets: `https://uhmm.link/review/{stackId}` + QR code
-- Creator shares link externally (no email from uhmm.link)
+- Creator shares link externally (no email from uhmm.link by default)
+
+### Notifications (planned)
+
+Creators can optionally configure notifications so they get alerted when reviewers submit scores. This is designed to be **opt-in** and work for both hosted and self-hosted deployments.
+
+**Delivery methods (planned):**
+- **Webhook callback URL** — server `POST`s a `review.completed` JSON payload to a configured URL
+- **Email notification** — server calls an **email relay webhook** (HTTP) which sends email (uhmm.link does not send SMTP directly)
+
+**When to notify (planned):**
+- **On any scores submitted** — notify as soon as any decisions are received (useful for partial / incremental uploads)
+- **On review session completed** — notify when a reviewer session has decisions for all cards in the stack
+
+**Config precedence (planned):**
+- `stack` overrides `project` overrides `account` defaults
 
 ### Assignment (future)
 
@@ -218,6 +235,26 @@ Storage and visibility differ based on whether the creator and reviewer are logg
 
 See [API.md](API.md) for the full endpoint spec.
 
+### Notifications & delivery (planned)
+
+When the backend receives scores, it can optionally notify the creator. The notification feature has two parts: **when** to notify (timing) and **how** to notify (delivery).
+
+**Timing options (planned):**
+- `on_any_scores_submitted` — trigger notification when any decisions are received
+- `on_review_session_completed` — trigger notification when a session has decisions for all cards in the stack
+
+**Delivery methods (planned):**
+- **Webhook**: `POST` a `review.completed` JSON payload to a callback URL
+- **Email**: `POST` to an email relay webhook which sends email to the creator’s configured recipient address
+
+**Override precedence (planned):**
+- `stack` overrides `project` overrides `account` defaults
+
+**Reliability expectations (required):**
+- Score submission is **idempotent** under retries (repeat submissions do not create duplicate stored decisions).
+- Webhook/email deliveries **avoid duplicate notifications** under retries but allow re-attempts after delivery failure.
+- Delivery attempts are logged and should be persisted (see Phase 3).
+
 ### Storage / Persistence
 
 - **Default (JSON):** No `DATABASE_URL` → file-based storage in `data/uhmm.json`. Zero setup. Works for local dev and simple deploys.
@@ -276,7 +313,9 @@ See [API.md](API.md) for the full endpoint spec.
 
 ### Phase 3: Polish
 - Optional password + expiry on links
-- QR code on link generation
+- QR code on link generation (prefer local generation; avoid third-party QR APIs)
 - Short URLs (e.g. uhmm.link/ZH4j3k → redirect to review link)
 - Auto-delete jobs
 - Mobile parity
+- Persist webhook/email delivery logs and add a “replay failed delivery” workflow (ops/reliability)
+- Guard or remove dev-only webhook test endpoints for production deployments

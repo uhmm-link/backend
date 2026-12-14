@@ -19,6 +19,8 @@ export interface Card {
   imageUrl?: string;
   meta?: Record<string, string>;
   createdAt: string;
+  /** Manual sort order within a stack (lower = earlier). Omitted for legacy cards. */
+  order?: number;
   decision?: Decision;
   decidedAt?: string;
 }
@@ -33,6 +35,8 @@ export interface Project {
   order?: number;
   /** Webhook URL for score delivery. Overrides account default. */
   callbackUrl?: string | null;
+  /** Email for review-complete notifications. Overrides account default. */
+  notificationEmail?: string | null;
 }
 
 export interface Stack {

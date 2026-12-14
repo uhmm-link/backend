@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>uhmm.link — Send & View</title>
-  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  <!-- SortableJS removed (manual reorder was too buggy). -->
   <style>
     * { box-sizing: border-box; }
     body {
@@ -337,24 +337,32 @@
     .error { color: #dc2626; margin-top: 8px; }
     .tab-bar {
       display: flex;
-      align-items: center;
-      gap: 4px;
+      align-items: flex-end;
+      gap: 28px;
       margin-bottom: 24px;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 0;
     }
     .tab {
-      padding: 8px 16px;
-      border-radius: 8px;
+      padding: 10px 10px 0;
+      margin-bottom: -1px;
+      border-radius: 0;
       background: transparent;
       color: #64748b;
       border: none;
-      font-size: 0.95rem;
+      border-bottom: 2px solid transparent;
+      font-size: 1.0625rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      line-height: 1.35;
       cursor: pointer;
     }
     .tab:hover { color: #334155; }
     .tab.active {
-      background: #2563eb;
-      color: #fff;
-      font-weight: 600;
+      background: transparent;
+      color: #2563eb;
+      font-weight: 700;
+      border-bottom-color: #2563eb;
     }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
@@ -396,6 +404,25 @@
       max-width: 100%;
       overflow-wrap: anywhere;
       word-break: break-word;
+    }
+    .stack-detail .card-grid {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 12px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+    }
+    .stack-detail .card-item {
+      flex: 0 0 auto;
+      width: 160px;
+      scroll-snap-align: start;
+    }
+    .stack-detail .card-item img {
+      width: 160px;
+      height: 120px;
+      aspect-ratio: auto;
     }
     .score-decision { font-weight: 600; }
     .score-decision.approved { color: #16a34a; }
@@ -562,6 +589,16 @@
       gap: 12px;
       margin-bottom: 20px;
     }
+    .projects-sticky {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: #f1f5f9;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid rgba(203, 213, 225, 0.8);
+    }
+    .projects-sticky .add-project { margin-bottom: 0; }
     .projects-toolbar .btn-action,
     .stack-detail-toolbar .btn-action,
     .project-detail-toolbar .btn-action {
@@ -835,6 +872,16 @@
       color: #334155;
       margin-bottom: 4px;
     }
+    .project-card .card-label {
+      display: inline-block;
+      width: fit-content;
+      max-width: 100%;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 8px;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.02);
+    }
     .project-card .card-meta, .stack-card .card-meta {
       font-size: 0.85rem;
       color: #64748b;
@@ -870,21 +917,43 @@
       font-weight: 500;
       color: #334155;
     }
+    .project-list-item .list-item-label {
+      display: inline-block;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 8px;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.02);
+    }
     .project-list-item .list-item-meta, .stack-list-item .list-item-meta {
       font-size: 0.85rem;
       color: #64748b;
       flex-shrink: 0;
     }
-    .sortable-ghost { opacity: 0.4; background: rgba(37, 99, 235, 0.1); }
-    .sortable-chosen { cursor: grabbing; }
-    .sortable-drag { opacity: 0.9; }
+    .expo-banner {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-left: 6px solid #2563eb;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin: 0 0 16px;
+      color: #334155;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.02);
+    }
+    .expo-banner strong { color: #0f172a; }
+    .expo-banner code { background: #f1f5f9; padding: 1px 6px; border-radius: 6px; }
   </style>
 </head>
 <body>
+  <div class="expo-banner">
+    <strong>Note:</strong> this backend-served page is a secondary/legacy web UI. The main UI is the Expo app (mobile + web).
+    Run <code>cd mobile && npm start</code> then press <code>w</code> for the Expo web app.
+  </div>
   <div id="app"></div>
   <script>
     const API = window.location.origin + '/api';
     const AUTH_KEY = 'uhmm_logged_in';
+
     let _cachedShareBaseUrl = null;
     function getShareBaseUrlSync() {
       return _cachedShareBaseUrl || window.location.origin;
@@ -1165,7 +1234,7 @@
       shareIcon.setAttribute('stroke-linecap', 'round');
       shareIcon.setAttribute('stroke-linejoin', 'round');
       shareIcon.innerHTML = '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>';
-      const btn = el('button', { className: 'share-btn' }, shareIcon, 'Share');
+      const btn = el('button', { className: 'share-btn', title: 'Share', 'aria-label': 'Share' }, shareIcon);
       const dropdown = el('div', { className: 'share-dropdown hidden' });
       const close = () => { dropdown.classList.add('hidden'); document.removeEventListener('click', close); };
       if (scoresUrl) {
@@ -1322,31 +1391,7 @@
       window.location.hash = hash;
     }
 
-    let _sortingProjects = false;
-    let _sortableProjectsInstance = null;
-    function setupSortableProjects(container, onReorder) {
-      if (!container || !onReorder || typeof Sortable === 'undefined') return;
-      if (_sortableProjectsInstance) {
-        _sortableProjectsInstance.destroy();
-        _sortableProjectsInstance = null;
-      }
-      _sortableProjectsInstance = Sortable.create(container, {
-        animation: 150,
-        ghostClass: 'sortable-ghost',
-        chosenClass: 'sortable-chosen',
-        dragClass: 'sortable-drag',
-        draggable: '[data-project-id]',
-        dataIdAttr: 'data-project-id',
-        filter: '.no-drag',
-        preventOnFilter: true,
-        onEnd(evt) {
-          const projectIds = evt.to.toArray();
-          _sortingProjects = true;
-          onReorder(projectIds);
-          setTimeout(() => { _sortingProjects = false; }, 100);
-        }
-      });
-    }
+    // Manual drag-to-reorder removed.
 
     function makeBreadcrumbs(items, includeTitle = true) {
       const wrap = el('div', { className: 'breadcrumbs-wrap' });
@@ -1542,8 +1587,9 @@
 
       if (route.stackId) {
         try {
-          const { stack, reviewers, directScores } = await fetchJSON(API + '/stacks/' + route.stackId + '/scores-by-reviewer').catch(() => ({}));
-          const evaluators = [...(reviewers || []).map(r => ({ ...r, isDirect: false })), ...(directScores?.length ? [{ reviewerId: 'direct', reviewerName: 'Direct', sessionId: 'direct', scores: directScores, isDirect: true }] : [])];
+          const { stack, reviewers, directScores, directReviewerName } = await fetchJSON(API + '/stacks/' + route.stackId + '/scores-by-reviewer').catch(() => ({}));
+          const directName = directReviewerName || 'Direct';
+          const evaluators = [...(reviewers || []).map(r => ({ ...r, isDirect: false })), ...(directScores?.length ? [{ reviewerId: 'direct', reviewerName: directName, sessionId: 'direct', scores: directScores, isDirect: true }] : [])];
           let breadcrumbItems = [{ label: 'Projects', href: tabPath }];
           if (stack) {
             if (stack.projectId) {
@@ -1680,14 +1726,21 @@
       const projGear = el('span', { className: 'gear-icon', title: 'Project settings' }, '⚙');
       projGear.onclick = async (e) => {
         e.stopPropagation();
-        const current = proj.callbackUrl || '';
-        makeWebhookSettingsModal('Project settings — Webhook URL (overrides account default)', current, async (val) => {
-          await fetch(API + '/projects/' + proj.id, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ callbackUrl: val })
-          }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
-        }, () => render());
+        const currentWebhook = proj.callbackUrl || '';
+        const currentEmail = proj.notificationEmail || '';
+        makeProjectWebhookEmailModal(
+          'Project settings — Webhook & notification email (overrides account default)',
+          currentWebhook,
+          currentEmail,
+          async ({ callbackUrl, notificationEmail }) => {
+            await fetch(API + '/projects/' + proj.id, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ callbackUrl, notificationEmail })
+            }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
+          },
+          () => render()
+        );
       };
       projActions.appendChild(projGear);
       projHeader.appendChild(projActions);
@@ -1751,14 +1804,21 @@
         const projGear = el('span', { className: 'gear-icon', title: 'Project settings' }, '⚙');
         projGear.onclick = async (e) => {
           e.stopPropagation();
-          const current = proj.callbackUrl || '';
-          makeWebhookSettingsModal('Project settings — Webhook URL (overrides account default)', current, async (val) => {
-            await fetch(API + '/projects/' + proj.id, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ callbackUrl: val })
-            }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
-          }, () => render());
+          const currentWebhook = proj.callbackUrl || '';
+          const currentEmail = proj.notificationEmail || '';
+          makeProjectWebhookEmailModal(
+            'Project settings — Webhook & notification email (overrides account default)',
+            currentWebhook,
+            currentEmail,
+            async ({ callbackUrl, notificationEmail }) => {
+              await fetch(API + '/projects/' + proj.id, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ callbackUrl, notificationEmail })
+              }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
+            },
+            () => render()
+          );
         };
         projActions.appendChild(projGear);
         projHeader.appendChild(projActions);
@@ -1818,10 +1878,7 @@
       const route = parseHash();
       if (_lastRoute) maybeDiscardEmpty(_lastRoute);
       _lastRoute = { tab: route.tab, view: route.view, projectId: route.projectId, stackId: route.stackId };
-      if (_sortableProjectsInstance) {
-        _sortableProjectsInstance.destroy();
-        _sortableProjectsInstance = null;
-      }
+      // drag-to-reorder removed
       root.innerHTML = '';
 
       if (route.view === 'see-all') {
@@ -2049,17 +2106,24 @@
 
       const toolbar = el('div', { className: 'project-detail-toolbar' });
       if (!isOtherProject) {
-        const projGear = el('span', { className: 'gear-icon', title: 'Project settings — Webhook URL' }, '⚙');
+        const projGear = el('span', { className: 'gear-icon', title: 'Project settings — Webhook & email' }, '⚙');
         projGear.onclick = async (e) => {
           e.stopPropagation();
-          const current = proj.callbackUrl || '';
-          makeWebhookSettingsModal('Project settings — Webhook URL (overrides account default)', current, async (val) => {
-            await fetch(API + '/projects/' + proj.id, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ callbackUrl: val })
-            }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
-          }, () => render());
+          const currentWebhook = proj.callbackUrl || '';
+          const currentEmail = proj.notificationEmail || '';
+          makeProjectWebhookEmailModal(
+            'Project settings — Webhook & notification email (overrides account default)',
+            currentWebhook,
+            currentEmail,
+            async ({ callbackUrl, notificationEmail }) => {
+              await fetch(API + '/projects/' + proj.id, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ callbackUrl, notificationEmail })
+              }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
+            },
+            () => render()
+          );
         };
         toolbar.appendChild(projGear);
       }
@@ -2350,8 +2414,8 @@
           linkRowContainer.appendChild(el('p', { className: 'msg', style: 'color:#64748b;margin:0' }, 'Add cards to get the review link'));
         } else {
           const reviewUrl = (stack.projectId || proj.id)
-            ? getShareBaseUrlSync() + '/review/' + (stack.projectId || proj.id) + '/' + stack.id
-            : getShareBaseUrlSync() + '/review/' + stack.id;
+            ? getShareBaseUrlSync() + '/r/' + (stack.projectId || proj.id) + '/' + stack.id
+            : getShareBaseUrlSync() + '/r/' + stack.id;
           const link = el('a', { className: 'review-link', href: reviewUrl, target: '_blank', rel: 'noopener noreferrer' }, reviewUrl);
           linkRowContainer.appendChild(link);
           const copyIcon = el('span', { className: 'copy-icon', title: 'Copy link' }, '📋');
@@ -2486,8 +2550,10 @@
       toolbarSearchRow.appendChild(toolbar);
       toolbarSearchRow.appendChild(makeSearchBar(true));
       toolbarSearchRow.appendChild(makeProjectsViewToggle());
-      panel.appendChild(toolbarSearchRow);
-      panel.appendChild(makeAddProjectBtn());
+      const sticky = el('div', { className: 'projects-sticky' });
+      sticky.appendChild(toolbarSearchRow);
+      sticky.appendChild(makeAddProjectBtn());
+      panel.appendChild(sticky);
 
       function makeProjectCard(proj, readOnly) {
         const card = el('div', { className: 'project-card' });
@@ -2510,7 +2576,7 @@
           if (!readOnly && panel.classList.contains('select-mode')) {
             const cb = card.querySelector('.export-checkbox');
             if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); }
-          } else if (!_sortingProjects) {
+          } else {
             navigateTo('#/projects/' + proj.id);
           }
         };
@@ -2536,7 +2602,7 @@
           if (!readOnly && panel.classList.contains('select-mode')) {
             const cb = row.querySelector('.export-checkbox');
             if (cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change', { bubbles: true })); }
-          } else if (!_sortingProjects) {
+          } else {
             navigateTo('#/projects/' + proj.id);
           }
         };
@@ -2562,13 +2628,7 @@
         mySection.appendChild(grid);
         if (myProjects.length > ACCORDION_LIMIT) mySection.appendChild(loadMoreCardsBtn);
         panel.appendChild(mySection);
-        setupSortableProjects(grid, (projectIds) => {
-          fetch(API + '/projects/reorder?creatorId=' + encodeURIComponent(creatorId || ''), {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ projectIds })
-          }).then((r) => { if (!r.ok) render(); });
-        });
+        // drag-to-reorder removed
         const otherProjectsWithStacks = otherProjects.filter(p => p.stacks && p.stacks.length > 0);
         if (otherProjectsWithStacks.length > 0) {
           const otherSection = el('div', { className: 'projects-section' });
@@ -2600,13 +2660,7 @@
         mySection.appendChild(list);
         if (myProjects.length > ACCORDION_LIMIT) mySection.appendChild(loadMoreListBtn);
         panel.appendChild(mySection);
-        setupSortableProjects(list, (projectIds) => {
-          fetch(API + '/projects/reorder?creatorId=' + encodeURIComponent(creatorId || ''), {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ projectIds })
-          }).then((r) => { if (!r.ok) render(); });
-        });
+        // drag-to-reorder removed
         const otherProjectsWithStacks = otherProjects.filter(p => p.stacks && p.stacks.length > 0);
         if (otherProjectsWithStacks.length > 0) {
           const otherSection = el('div', { className: 'projects-section' });
@@ -2793,14 +2847,21 @@
         const projGear = el('span', { className: 'gear-icon', title: 'Project settings' }, '⚙');
         projGear.onclick = async (e) => {
           e.stopPropagation();
-          const current = proj.callbackUrl || '';
-          makeWebhookSettingsModal('Project settings — Webhook URL (overrides account default)', current, async (val) => {
-            await fetch(API + '/projects/' + proj.id, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ callbackUrl: val })
-            }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
-          }, () => render());
+          const currentWebhook = proj.callbackUrl || '';
+          const currentEmail = proj.notificationEmail || '';
+          makeProjectWebhookEmailModal(
+            'Project settings — Webhook & notification email (overrides account default)',
+            currentWebhook,
+            currentEmail,
+            async ({ callbackUrl, notificationEmail }) => {
+              await fetch(API + '/projects/' + proj.id, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ callbackUrl, notificationEmail })
+              }).then(r => r.ok ? null : Promise.reject()).catch(() => alert('Could not update project settings.'));
+            },
+            () => render()
+          );
         };
         projActions.appendChild(projGear);
         projHeader.appendChild(projActions);
@@ -3220,7 +3281,7 @@
             if (panel.classList.contains('select-mode')) {
               cb.checked = !cb.checked;
               cb.dispatchEvent(new Event('change', { bubbles: true }));
-            } else if (!_sortingProjects) {
+            } else {
               navigateTo('#/projects/' + p.id);
             }
           };
@@ -3243,7 +3304,7 @@
             if (panel.classList.contains('select-mode')) {
               cb.checked = !cb.checked;
               cb.dispatchEvent(new Event('change', { bubbles: true }));
-            } else if (!_sortingProjects) {
+            } else {
               navigateTo('#/projects/' + p.id);
             }
           };
@@ -3253,24 +3314,12 @@
           const grid = el('div', { className: 'projects-card-grid' });
           myProjects.forEach((p) => grid.appendChild(makeProjectCard(p)));
           projectsSection.appendChild(grid);
-          setupSortableProjects(grid, (projectIds) => {
-            fetch(API + '/projects/reorder?creatorId=' + encodeURIComponent(creatorId || ''), {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ projectIds })
-            }).then((r) => { if (!r.ok) render(); });
-          });
+          // drag-to-reorder removed
         } else {
           const list = el('div', { className: 'projects-list' });
           myProjects.forEach((p) => list.appendChild(makeProjectListRow(p)));
           projectsSection.appendChild(list);
-          setupSortableProjects(list, (projectIds) => {
-            fetch(API + '/projects/reorder?creatorId=' + encodeURIComponent(creatorId || ''), {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ projectIds })
-            }).then((r) => { if (!r.ok) render(); });
-          });
+          // drag-to-reorder removed
         }
       } catch {
         projectsSection.appendChild(el('p', { className: 'error' }, 'Could not load.'));
@@ -3298,7 +3347,7 @@
       header.appendChild(headerLeft);
       if (readOnly && stack.projectId) {
         const actions = el('div', { className: 'header-actions' });
-        const reviewUrl = getShareBaseUrlSync() + '/review/' + stack.projectId + '/' + stack.id;
+        const reviewUrl = getShareBaseUrlSync() + '/r/' + stack.projectId + '/' + stack.id;
         const scoresUrl = stack.hasScoresFromMe && stack.mySessionId
           ? getShareBaseUrlSync() + '/scores/' + stack.projectId + '/' + stack.id + '/' + stack.mySessionId
           : null;
@@ -4495,21 +4544,30 @@
       return btn;
     }
 
-    function makeWebhookSettingsModal(title, currentValue, onSave, onClose) {
+    function makeProjectWebhookEmailModal(title, currentWebhook, currentEmail, onSave, onClose) {
       const overlay = el('div', { className: 'settings-modal-overlay' });
       const modal = el('div', { className: 'settings-modal' });
       modal.appendChild(el('h3', null, title));
-      const label = el('label', null, 'Webhook URL (Slack, Discord, or custom endpoint)');
-      const input = el('input', { type: 'url', placeholder: 'https://...', value: currentValue || '' });
-      modal.appendChild(label);
-      modal.appendChild(input);
+      const webhookLabel = el('label', null, 'Webhook URL (Slack, Discord, or custom endpoint)');
+      const webhookInput = el('input', { type: 'url', placeholder: 'https://...', value: currentWebhook || '' });
+      modal.appendChild(webhookLabel);
+      modal.appendChild(webhookInput);
+      const emailLabel = el('label', { style: 'margin-top:12px' }, 'Notification email (optional)');
+      const emailInput = el('input', { type: 'email', placeholder: 'name@example.com', value: currentEmail || '' });
+      modal.appendChild(emailLabel);
+      modal.appendChild(emailInput);
       const actions = el('div', { className: 'settings-modal-actions' });
-      const cancelBtn = el('button', { className: 'btn-action' }, 'Cancel');
+      const cancelBtn = el('button', { className: 'btn-action' }, 'Close');
       const saveBtn = el('button', { className: 'btn-action', style: 'background:#2563eb;color:#fff' }, 'Save');
       cancelBtn.onclick = () => { overlay.remove(); onClose?.(); };
       saveBtn.onclick = async () => {
-        const val = input.value.trim() || null;
-        await onSave(val);
+        const callbackUrl = webhookInput.value.trim() || null;
+        const notificationEmail = emailInput.value.trim() || null;
+        if (notificationEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notificationEmail)) {
+          alert('Enter a valid email or leave the field empty.');
+          return;
+        }
+        await onSave({ callbackUrl, notificationEmail });
         overlay.remove();
         onClose?.();
       };
@@ -4519,7 +4577,7 @@
       modal.appendChild(actions);
       overlay.appendChild(modal);
       document.body.appendChild(overlay);
-      setTimeout(() => input.focus(), 50);
+      setTimeout(() => webhookInput.focus(), 50);
     }
     function makeAccountSettingsModal(title, currentValues, onSave, onClose) {
       const overlay = el('div', { className: 'settings-modal-overlay' });
@@ -4540,7 +4598,7 @@
       modal.appendChild(emailLabel);
       modal.appendChild(emailInput);
       const actions = el('div', { className: 'settings-modal-actions' });
-      const cancelBtn = el('button', { className: 'btn-action' }, 'Cancel');
+      const cancelBtn = el('button', { className: 'btn-action' }, 'Close');
       const saveBtn = el('button', { className: 'btn-action', style: 'background:#2563eb;color:#fff' }, 'Save');
       cancelBtn.onclick = () => { overlay.remove(); onClose?.(); };
       saveBtn.onclick = async () => {
@@ -4620,8 +4678,8 @@
       const hasCards = (stack.cardCount ?? stack.cards?.length ?? 0) > 0;
       if (hasCards) {
         const reviewUrl = stack.projectId
-          ? getShareBaseUrlSync() + '/review/' + stack.projectId + '/' + stack.id
-          : getShareBaseUrlSync() + '/review/' + stack.id;
+          ? getShareBaseUrlSync() + '/r/' + stack.projectId + '/' + stack.id
+          : getShareBaseUrlSync() + '/r/' + stack.id;
         const link = el('a', { className: 'review-link', href: reviewUrl, target: '_blank', rel: 'noopener noreferrer' }, reviewUrl);
         link.onclick = (e) => e.stopPropagation();
         stackActions.appendChild(link);
@@ -4832,8 +4890,8 @@
       const hasCards = (stack.cardCount ?? stack.cards?.length ?? 0) > 0;
       if (hasCards) {
         const reviewUrl = stack.projectId
-          ? getShareBaseUrlSync() + '/review/' + stack.projectId + '/' + stack.id
-          : getShareBaseUrlSync() + '/review/' + stack.id;
+          ? getShareBaseUrlSync() + '/r/' + stack.projectId + '/' + stack.id
+          : getShareBaseUrlSync() + '/r/' + stack.id;
         const copyIcon = el('span', { className: 'copy-icon', title: 'Copy link' }, '📋');
         copyIcon.onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(reviewUrl); copyIcon.textContent = '✓'; setTimeout(() => { copyIcon.textContent = '📋'; }, 800); };
         stackActions.appendChild(copyIcon);
