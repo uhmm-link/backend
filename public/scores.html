@@ -356,6 +356,12 @@
       const contentWrap = el('div', { className: 'scores-content' });
       function renderContent() {
         contentWrap.innerHTML = '';
+        const directName = 'Direct';
+        const evaluators = [...(reviewers || []).map((r) => ({ ...r, isDirect: false })), ...(directScores?.length ? [{ reviewerName: directName, sessionId: 'direct', scores: directScores, isDirect: true }] : [])];
+        if (evaluators.length === 0 && allScores.length === 0) {
+          contentWrap.appendChild(el('p', { className: 'empty' }, 'No scores yet for this stack.'));
+          return;
+        }
         const summary = el('div', { className: 'evaluation-summary' });
         summary.innerHTML = '<strong>Totals:</strong> ' + (counts.approved + counts.rejected) + ' cards — ' +
           '<span class="count-approved">' + counts.approved + ' approved</span> · ' +
@@ -404,16 +410,13 @@
           });
         }
 
-        const evaluators = [...(reviewers || []).map((r) => ({ ...r, isDirect: false })), ...(directScores?.length ? [{ reviewerName: 'Direct', sessionId: 'direct', scores: directScores, isDirect: true }] : [])];
-        if (evaluators.length > 0) {
-          const revTitle = el('div', { className: 'evaluation-summary', style: 'margin-top:16px' }, 'Reviewers:');
-          contentWrap.appendChild(revTitle);
-          evaluators.forEach((r) => {
-            const link = r.isDirect ? null : BASE + '/scores/' + project.id + '/' + stack.id + '/' + r.sessionId;
-            const a = link ? el('a', { href: link, style: 'display:block;padding:8px 0;color:#2563eb;text-decoration:none' }, r.reviewerName + ' \u2192') : el('span', { style: 'display:block;padding:8px 0;color:#64748b' }, r.reviewerName);
-            contentWrap.appendChild(a);
-          });
-        }
+        const revTitle = el('div', { className: 'evaluation-summary', style: 'margin-top:16px' }, 'Reviewers:');
+        contentWrap.appendChild(revTitle);
+        evaluators.forEach((r) => {
+          const link = r.isDirect ? null : BASE + '/scores/' + project.id + '/' + stack.id + '/' + r.sessionId;
+          const a = link ? el('a', { href: link, style: 'display:block;padding:8px 0;color:#2563eb;text-decoration:none' }, r.reviewerName + ' \u2192') : el('span', { style: 'display:block;padding:8px 0;color:#64748b' }, r.reviewerName);
+          contentWrap.appendChild(a);
+        });
       }
       app.appendChild(makeHeader(breadcrumbItems, stack.label + ' \u2014 All reviewers', renderContent));
       app.appendChild(contentWrap);
