@@ -56,6 +56,8 @@
       cursor: pointer;
     }
     .name-form button:hover { background: #16a34a; }
+    .name-form .msg { font-size: 0.85rem; margin: 0 0 12px; }
+    .name-form .msg.error { color: #991b1b; }
     .card-stack {
       position: relative;
       width: 100%;
@@ -301,10 +303,66 @@
         const headerEl = document.getElementById('header');
         headerEl.innerHTML = '';
         headerEl.appendChild(makeHeader(stack.label || 'Review'));
-        run();
+        if (stack.passwordRequired && !stackAccessToken) showPasswordGate();
+        else run();
       } catch (e) {
         app.innerHTML = '<p class="empty">Could not load. Check the URL.</p>';
       }
+    }
+
+    let stackAccessToken = '';
+    try { stackAccessToken = sessionStorage.getItem('uhmm_stack_access_' + stackId) || ''; } catch (_) {}
+
+    function accessHeaders(extra) {
+      const headers = Object.assign({}, extra || {});
+      if (stackAccessToken) headers['X-Uhmm-Access'] = stackAccessToken;
+      return headers;
+    }
+
+    function withAccess(url) {
+      if (!url || !stackAccessToken) return url;
+      try {
+        const u = new URL(url, window.location.origin);
+        if (u.origin !== window.location.origin) return url;
+        if (u.pathname.indexOf('/uploads/') === -1) return url;
+        u.searchParams.set('access', stackAccessToken);
+        return u.toString();
+      } catch (_) {
+        return url;
+      }
+    }
+
+    function showPasswordGate() {
+      const app = document.getElementById('app');
+      app.innerHTML = '<div class="name-form"><label>Password</label><input type="password" id="passwordInput" placeholder="Password for this link" autofocus><p class="msg" id="passwordMsg"></p><button type="button" id="passwordBtn">Continue</button></div>';
+      const input = document.getElementById('passwordInput');
+      const msg = document.getElementById('passwordMsg');
+      async function submit() {
+        const password = (input.value || '').trim();
+        if (!password) return;
+        msg.textContent = '';
+        try {
+          const res = await fetch(API + '/stacks/' + stackId + '/unlock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            msg.className = 'msg error';
+            msg.textContent = data.error || 'Wrong password';
+            return;
+          }
+          stackAccessToken = data.token || '';
+          try { sessionStorage.setItem('uhmm_stack_access_' + stackId, stackAccessToken); } catch (_) {}
+          run();
+        } catch (_) {
+          msg.className = 'msg error';
+          msg.textContent = 'Could not check the password.';
+        }
+      }
+      document.getElementById('passwordBtn').onclick = submit;
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
     }
 
     function run() {
@@ -332,10 +390,10 @@
       try {
         fetch(API + '/assignments', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: accessHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ stackId, reviewerId, reviewerName })
         }).catch(() => {});
-        const cards = await fetch(API + '/stacks/' + stackId + '/all-cards').then(r => {
+        const cards = await fetch(API + '/stacks/' + stackId + '/all-cards', { headers: accessHeaders() }).then(r => {
           if (!r.ok) throw new Error('Stack not found');
           return r.json();
         });
@@ -456,7 +514,7 @@
         cardEl.dataset.cardId = card.id;
         if (card.imageUrl) {
           const img = document.createElement('img');
-          img.src = card.imageUrl;
+          img.src = withAccess(card.imageUrl);
           img.alt = card.content || (card.meta && card.meta.ogTitle) || '';
           img.referrerPolicy = 'no-referrer';
           img.draggable = false;
@@ -605,7 +663,7 @@
         try {
           const res = await fetch(API + '/scores', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: accessHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ stackId, reviewerId, reviewerName, sessionId, decisions }),
           });
           const data = await res.json().catch(() => ({}));

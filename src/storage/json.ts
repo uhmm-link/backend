@@ -26,7 +26,10 @@ function loadRaw(): DbState {
         ? (data as DbState).creatorSettings
         : [];
       const users = Array.isArray((data as { users?: DbState["users"] }).users) ? (data as DbState).users : [];
-      return { projects, stacks, cards, scores, users, userScoreLinks, stackAssignments, creatorSettings };
+      const stackAccess = Array.isArray((data as { stackAccess?: DbState["stackAccess"] }).stackAccess)
+        ? (data as DbState).stackAccess
+        : [];
+      return { projects, stacks, cards, scores, users, userScoreLinks, stackAssignments, creatorSettings, stackAccess };
     }
   } catch (_) {
     // Corrupt or invalid file — start fresh
@@ -40,6 +43,7 @@ function loadRaw(): DbState {
     userScoreLinks: [],
     stackAssignments: [],
     creatorSettings: [],
+    stackAccess: [],
   };
 }
 

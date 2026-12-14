@@ -6,6 +6,7 @@ import { Router, Request, Response } from "express";
 import * as store from "./store";
 import { getUploadsDir } from "./uploads";
 import { registerAuthRoutes, getAuthenticatedUser } from "./auth";
+import { signStackAccess, verifyLinkPassword, verifyStackAccessToken } from "./stackAccess";
 
 function getSuggestedBaseUrl(): string | null {
     const host = process.env.PUBLIC_URL?.trim();
@@ -108,6 +109,21 @@ function hasAccessToStack(req: Request, stackId: string): boolean {
     if (!stack)
         return false;
     return hasAccessToProject(req, stack.projectId);
+}
+
+function stackAccessTokenFromRequest(req: Request): string {
+    const header = req.get("X-Uhmm-Access")?.trim() || "";
+    if (header) return header;
+    return typeof req.query.access === "string" ? req.query.access.trim() : "";
+}
+
+/** True when the stack has no swipe password, or the request presents a valid unlock token. */
+function requestHasStackAccess(req: Request, stackId: string): boolean {
+    const access = store.getStackAccess(stackId);
+    if (!access) return true;
+    const token = stackAccessTokenFromRequest(req);
+    if (!token) return false;
+    return verifyStackAccessToken(token, stackId, access.passwordHash);
 }
 
 function pushWebhookLog(entry: WebhookDeliveryLog): void {
@@ -522,6 +538,8 @@ api.post("/deck", (req: Request, res: Response) => {
         projectId = proj.id;
     }
     const stack = store.createStack(projectId, body?.label?.trim());
+    if (typeof body?.password === "string" && body.password.trim())
+        store.setStackPassword(stack.id, body.password);
     const created: { id: string; content: string }[] = [];
     for (const c of cards) {
         const content = typeof c === "string" ? c : c?.content;
@@ -557,7 +575,9 @@ api.post("/stacks", (req: Request, res: Response) => {
         return res.status(403).json({ error: "Forbidden" });
     }
     const stack = store.createStack(body.projectId, body.label?.trim());
-    res.status(201).json(stack);
+    if (typeof body?.password === "string" && body.password.trim())
+        store.setStackPassword(stack.id, body.password);
+    res.status(201).json({ ...stack, passwordRequired: !!store.getStackAccess(stack.id) });
 });
 
 // Create stack from local folder (dev simulation)
@@ -632,6 +652,8 @@ api.get("/stacks/:id/files/:filename", (req: Request, res: Response) => {
 // Serve uploaded inline images persisted on the API host.
 api.get("/uploads/:stackId/:filename", (req: Request, res: Response) => {
     const { stackId, filename } = req.params;
+    if (!requestHasStackAccess(req, stackId))
+        return res.status(401).json({ error: "Password required" });
     const safeStackId = stackId.replace(/[^a-zA-Z0-9_-]/g, "");
     const safeFilename = filename.replace(/\.\./g, "");
     const filePath = path.resolve(UPLOADS_DIR, safeStackId, safeFilename);
@@ -645,13 +667,30 @@ api.get("/uploads/:stackId/:filename", (req: Request, res: Response) => {
     });
 });
 
-// Get stack (includes cards array for single-call convenience)
+// Get stack (includes cards array for single-call convenience).
+// When a swipe password is set, cards are omitted until the client unlocks.
 api.get("/stacks/:id", (req: Request, res: Response) => {
     const stack = store.getStack(req.params.id);
     if (!stack)
         return res.status(404).json({ error: "Stack not found" });
-    const cards = store.getAllCardsByStack(req.params.id);
-    res.json({ ...stack, cards });
+    const passwordRequired = !!store.getStackAccess(stack.id);
+    const unlocked = requestHasStackAccess(req, stack.id);
+    const cards = unlocked ? store.getAllCardsByStack(req.params.id) : [];
+    res.json({ ...stack, passwordRequired, cards });
+});
+
+// Check the optional swipe password. The name is not part of this check.
+api.post("/stacks/:id/unlock", (req: Request, res: Response) => {
+    const stack = store.getStack(req.params.id);
+    if (!stack)
+        return res.status(404).json({ error: "Stack not found" });
+    const access = store.getStackAccess(stack.id);
+    if (!access)
+        return res.json({ ok: true, passwordRequired: false });
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!password || !verifyLinkPassword(password, access.passwordHash, access.passwordSalt))
+        return res.status(401).json({ error: "Wrong password" });
+    res.json({ ok: true, passwordRequired: true, token: signStackAccess(stack.id, access.passwordHash) });
 });
 
 // Delete stack
@@ -681,6 +720,24 @@ api.patch("/stacks/:id", (req: Request, res: Response) => {
         if (!updated)
             return res.status(404).json({ error: "Stack not found" });
         updates.label = updated;
+    }
+    if (body?.password !== undefined) {
+        const nextPassword = body.password === null ? "" : String(body.password);
+        const existing = store.getStackAccess(stack.id);
+        const authed = getAuthenticatedUser(req);
+        const isOwner = !!authed?.id && (stack.creatorId ?? null) === authed.id;
+        if (existing && !isOwner) {
+            const current = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+            if (!verifyLinkPassword(current, existing.passwordHash, existing.passwordSalt))
+                return res.status(401).json({ error: "Current password is wrong" });
+        }
+        const ok = store.setStackPassword(stack.id, nextPassword.trim() ? nextPassword : null);
+        if (!ok)
+            return res.status(404).json({ error: "Stack not found" });
+        updates.passwordRequired = !!nextPassword.trim();
+        const saved = store.getStackAccess(stack.id);
+        if (saved)
+            updates.token = signStackAccess(stack.id, saved.passwordHash);
     }
     if (Object.keys(updates).length === 0)
         return res.status(400).json({ error: "No updates provided" });
@@ -751,6 +808,8 @@ api.get("/stacks/:id/cards", (req: Request, res: Response) => {
     const stack = store.getStack(req.params.id);
     if (!stack)
         return res.status(404).json({ error: "Stack not found" });
+    if (!requestHasStackAccess(req, stack.id))
+        return res.status(401).json({ error: "Password required" });
     const list = store.getCardsByStack(req.params.id);
     res.json(list);
 });
@@ -760,6 +819,8 @@ api.get("/stacks/:id/all-cards", (req: Request, res: Response) => {
     const stack = store.getStack(req.params.id);
     if (!stack)
         return res.status(404).json({ error: "Stack not found" });
+    if (!requestHasStackAccess(req, stack.id))
+        return res.status(401).json({ error: "Password required" });
     const list = store.getAllCardsByStack(req.params.id);
     res.json(list);
 });
@@ -892,6 +953,8 @@ api.post("/assignments", (req: Request, res: Response) => {
     const stack = store.getStack(stackId);
     if (!stack)
         return res.status(404).json({ error: "Stack not found" });
+    if (!requestHasStackAccess(req, stackId))
+        return res.status(401).json({ error: "Password required" });
     const projectId = stack.projectId;
     const ok = store.addStackAssignment(stackId, projectId, reviewerId, reviewerName);
     if (!ok)
@@ -923,6 +986,8 @@ api.post("/scores", (req: Request, res: Response) => {
     const decisions = body?.decisions;
     if (!stackId)
         return res.status(400).json({ error: "stackId is required" });
+    if (!requestHasStackAccess(req, stackId))
+        return res.status(401).json({ error: "Password required" });
     const reviewerId = authenticated?.id || reviewerIdFromBody;
     const reviewerName = authenticated?.name || reviewerNameFromBody;
     if (!reviewerId)
@@ -1354,6 +1419,7 @@ api.post("/admin/reset-demo", async (req: Request, res: Response) => {
             userScoreLinks: data.userScoreLinks ?? [],
             stackAssignments: data.stackAssignments ?? [],
             creatorSettings: data.creatorSettings ?? [],
+            stackAccess: data.stackAccess ?? [],
         };
         const { persist } = await import("./db.js");
         persist(state);

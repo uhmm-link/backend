@@ -1,4 +1,5 @@
 import { getState, persist } from "./db";
+import { hashLinkPassword } from "./stackAccess";
 import { persistInlineImage } from "./uploads";
 import type { Card, Project, Score, Stack, StackAssignment, UserScoreLink } from "./types";
 import type { StoredUser } from "./storage/types";
@@ -281,6 +282,28 @@ export function createStackWithId(
 
 export function getStack(id: string): Stack | undefined {
   return getState().stacks.find((s) => s.id === id);
+}
+
+export function getStackAccess(stackId: string): { passwordHash: string; passwordSalt: string } | undefined {
+  return (getState().stackAccess ?? []).find((a) => a.stackId === stackId);
+}
+
+/** Set or clear the optional swipe password. Empty password removes it. */
+export function setStackPassword(stackId: string, password: string | null): boolean {
+  if (!getStack(stackId)) return false;
+  const s = getState();
+  const rest = (s.stackAccess ?? []).filter((a) => a.stackId !== stackId);
+  const trimmed = password?.trim() ?? "";
+  if (!trimmed) {
+    persist({ ...s, stackAccess: rest });
+    return true;
+  }
+  const { hash, salt } = hashLinkPassword(trimmed);
+  persist({
+    ...s,
+    stackAccess: [...rest, { stackId, passwordHash: hash, passwordSalt: salt }],
+  });
+  return true;
 }
 
 export function listStacks(projectId?: string): Stack[] {

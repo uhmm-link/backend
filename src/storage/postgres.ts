@@ -18,6 +18,7 @@ const emptyState: DbState = {
   userScoreLinks: [],
   stackAssignments: [],
   creatorSettings: [],
+  stackAccess: [],
 };
 
 function parseState(data: unknown): DbState {
@@ -32,6 +33,7 @@ function parseState(data: unknown): DbState {
     userScoreLinks: Array.isArray(d.userScoreLinks) ? d.userScoreLinks : [],
     stackAssignments: Array.isArray(d.stackAssignments) ? d.stackAssignments : [],
     creatorSettings: Array.isArray(d.creatorSettings) ? d.creatorSettings : [],
+    stackAccess: Array.isArray(d.stackAccess) ? d.stackAccess : [],
   };
 }
 

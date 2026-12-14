@@ -18,6 +18,13 @@ export interface CreatorSettings {
   shareBaseUrl?: string | null;
 }
 
+/** Optional password that must be entered before swiping a stack. */
+export interface StackAccess {
+  stackId: string;
+  passwordHash: string;
+  passwordSalt: string;
+}
+
 export interface DbState {
   projects: Project[];
   stacks: Stack[];
@@ -27,6 +34,7 @@ export interface DbState {
   userScoreLinks: UserScoreLink[];
   stackAssignments: StackAssignment[];
   creatorSettings: CreatorSettings[];
+  stackAccess: StackAccess[];
 }
 
 export interface StorageBackend {

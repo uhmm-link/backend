@@ -88,6 +88,7 @@ let state: DbState = {
   userScoreLinks: [],
   stackAssignments: [],
   creatorSettings: [],
+  stackAccess: [],
 };
 
 function runMigrations(s: DbState): DbState {
@@ -172,7 +173,8 @@ function runMigrations(s: DbState): DbState {
     cards = cards.map((c) => ({ ...c, order: (c as Card & { order?: number }).order ?? orderMap.get(c.id) ?? 0 }));
   }
 
-  return { projects, stacks, cards, scores, users, userScoreLinks, stackAssignments, creatorSettings };
+  const stackAccess = Array.isArray(s.stackAccess) ? s.stackAccess : [];
+  return { projects, stacks, cards, scores, users, userScoreLinks, stackAssignments, creatorSettings, stackAccess };
 }
 
 let initPromise: Promise<void> | null = null;

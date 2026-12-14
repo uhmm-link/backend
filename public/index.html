@@ -1200,8 +1200,20 @@
       return btn;
     }
 
+    function stackAccessTokenFor(url) {
+      const m = String(url).match(/\/stacks\/([^/?]+)/) || String(url).match(/\/uploads\/([^/?]+)/);
+      if (!m) return '';
+      try { return localStorage.getItem('uhmm_stack_access_' + m[1]) || ''; } catch (_) { return ''; }
+    }
     async function fetchJSON(url, opts) {
-      const r = await fetch(url, opts);
+      const token = stackAccessTokenFor(url);
+      const next = token ? Object.assign({}, opts) : opts;
+      if (token) {
+        const headers = Object.assign({}, (opts && opts.headers) || {});
+        if (!headers['X-Uhmm-Access']) headers['X-Uhmm-Access'] = token;
+        next.headers = headers;
+      }
+      const r = await fetch(url, next);
       if (!r.ok) throw new Error(await r.text());
       return r.json();
     }
@@ -2422,6 +2434,31 @@
           copyIcon.onclick = () => { navigator.clipboard.writeText(reviewUrl); copyIcon.textContent = '✓'; setTimeout(() => { copyIcon.textContent = '📋'; }, 800); };
           linkRowContainer.appendChild(copyIcon);
           linkRowContainer.appendChild(makeQRCodeButton(reviewUrl));
+          const passwordBtn = el('button', { className: 'btn-action', type: 'button', title: 'Optional password before swiping' }, 'Link password');
+          passwordBtn.onclick = async () => {
+            let required = false;
+            try {
+              const info = await fetchJSON(API + '/stacks/' + stack.id);
+              required = !!info.passwordRequired;
+            } catch (_) {}
+            const currentPassword = required ? window.prompt('Current link password') : '';
+            if (required && !currentPassword) return;
+            const next = window.prompt('New link password. Leave empty to remove it.', '');
+            if (next === null) return;
+            try {
+              const saved = await fetchJSON(API + '/stacks/' + stack.id, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: next, currentPassword: currentPassword || undefined })
+              });
+              if (saved.token) localStorage.setItem('uhmm_stack_access_' + stack.id, saved.token);
+              else localStorage.removeItem('uhmm_stack_access_' + stack.id);
+              alert(next.trim() ? 'Link password saved. Reviewers enter it before their name.' : 'Link password removed.');
+            } catch (err) {
+              alert('Could not update the link password.');
+            }
+          };
+          linkRowContainer.appendChild(passwordBtn);
         }
         if (stackCards.length > 0) {
           if (projectsViewMode === 'cards') {
