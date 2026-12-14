@@ -1,4 +1,6 @@
 import { randomBytes, pbkdf2Sync, timingSafeEqual } from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 import type { Request, Response, Router } from "express";
 import * as store from "./store";
 
@@ -16,6 +18,7 @@ type AuthUser = {
   email: string | null;
   name: string;
   picture: string | null;
+  role?: "operator";
 };
 
 type SessionRecord = {
@@ -34,6 +37,30 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const STATE_TTL_MS = 10 * 60 * 1000;
 const sessions = new Map<string, SessionRecord>();
 const pendingStates = new Map<string, PendingState>();
+const SESSION_FILE = path.join(process.env.DATA_DIR ?? path.join(process.cwd(), "data"), "sessions.json");
+
+function loadSessions(): void {
+  try {
+    if (!fs.existsSync(SESSION_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SESSION_FILE, "utf-8")) as { id?: string; user?: AuthUser; expiresAt?: number }[];
+    if (!Array.isArray(raw)) return;
+    for (const row of raw) {
+      if (!row?.id || !row.user?.id || typeof row.expiresAt !== "number") continue;
+      if (row.expiresAt <= Date.now()) continue;
+      sessions.set(row.id, { user: row.user, expiresAt: row.expiresAt });
+    }
+  } catch {
+    /* unreadable session file — start with no sessions */
+  }
+}
+
+function saveSessions(): void {
+  const rows = [...sessions.entries()].map(([id, rec]) => ({ id, user: rec.user, expiresAt: rec.expiresAt }));
+  fs.mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
+  fs.writeFileSync(SESSION_FILE, JSON.stringify(rows));
+}
+
+loadSessions();
 
 function randomToken(bytes = 24): string {
   return randomBytes(bytes).toString("base64url");
@@ -180,9 +207,14 @@ async function fetchGoogleUserInfo(accessToken: string): Promise<GoogleUserInfo>
   return (await res.json()) as GoogleUserInfo;
 }
 
+function publicUser(user: AuthUser, userType?: "human" | "agent") {
+  return { id: user.id, email: user.email, name: user.name, userType, role: user.role };
+}
+
 function createSessionForUser(user: AuthUser): string {
   const sessionId = randomToken(24);
   sessions.set(sessionId, { user, expiresAt: Date.now() + SESSION_TTL_MS });
+  saveSessions();
   return sessionId;
 }
 
@@ -214,6 +246,7 @@ export function registerAuthRoutes(api: Router): void {
 
     const { hash, salt } = hashPassword(password);
     const user = store.createUser({ email: email.toLowerCase(), passwordHash: hash, passwordSalt: salt, name, userType });
+    if (user.role === "operator") store.claimUnownedContent(user.id);
 
     const authUser: AuthUser = {
       id: user.id,
@@ -222,13 +255,14 @@ export function registerAuthRoutes(api: Router): void {
       email: user.email,
       name: user.name || user.email,
       picture: null,
+      role: user.role,
     };
     const sessionId = createSessionForUser(authUser);
     setCookie(req, res, SESSION_COOKIE, sessionId, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), httpOnly: true });
 
     return res.status(201).json({
       ok: true,
-      user: { id: authUser.id, email: authUser.email, name: authUser.name, userType: user.userType },
+      user: publicUser(authUser, user.userType),
       sessionToken: sessionId,
     });
   });
@@ -254,13 +288,14 @@ export function registerAuthRoutes(api: Router): void {
       email: user.email,
       name: user.name || user.email,
       picture: null,
+      role: user.role,
     };
     const sessionId = createSessionForUser(authUser);
     setCookie(req, res, SESSION_COOKIE, sessionId, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), httpOnly: true });
 
     return res.json({
       ok: true,
-      user: { id: authUser.id, email: authUser.email, name: authUser.name, userType: user.userType },
+      user: publicUser(authUser, user.userType),
       sessionToken: sessionId,
     });
   });
@@ -269,6 +304,7 @@ export function registerAuthRoutes(api: Router): void {
     const cookies = parseCookies(req);
     const sessionId = cookies[SESSION_COOKIE];
     if (sessionId) sessions.delete(sessionId);
+    saveSessions();
     clearCookie(req, res, SESSION_COOKIE);
     res.json({ ok: true });
   });
@@ -330,8 +366,7 @@ export function registerAuthRoutes(api: Router): void {
         name: info.name?.trim() || info.email?.trim() || creatorId,
         picture: info.picture ?? null,
       };
-      const sessionId = randomToken(24);
-      sessions.set(sessionId, { user, expiresAt: Date.now() + SESSION_TTL_MS });
+      const sessionId = createSessionForUser(user);
       setCookie(req, res, SESSION_COOKIE, sessionId, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), httpOnly: true });
       return res.redirect(pending.returnTo || "/");
     } catch (err) {

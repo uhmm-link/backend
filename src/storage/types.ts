@@ -7,6 +7,8 @@ export interface StoredUser {
   passwordSalt: string;
   name?: string;
   userType?: "human" | "agent";
+  /** The operator sees and can take over projects that have no owner. */
+  role?: "operator";
   createdAt: string;
 }
 

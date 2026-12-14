@@ -1001,6 +1001,11 @@
       localStorage.setItem(AUTH_KEY, '1');
       localStorage.setItem(USER_ID_KEY, TEST_USERS[userKey]);
     }
+    function projectIsMine(project, creatorId) {
+      const owner = project?.creatorId ?? null;
+      if (owner === creatorId) return true;
+      return !owner && authUser?.role === 'operator';
+    }
     function getCreatorId() {
       if (authUser?.id) return authUser.id;
       if (!isLoggedIn()) return null;
@@ -1100,7 +1105,7 @@
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok) {
-              authUser = data.user ? { id: data.user.id, name: data.user.name || data.user.email, email: data.user.email } : null;
+              authUser = data.user ? { id: data.user.id, name: data.user.name || data.user.email, email: data.user.email, role: data.user.role } : null;
               setLoggedIn(true);
               if (data.user?.id) localStorage.setItem(USER_ID_KEY, data.user.id);
               overlay.remove();
@@ -1138,7 +1143,7 @@
         };
         devLinks.appendChild(devBtn);
       });
-      modal.appendChild(devLinks);
+      if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') modal.appendChild(devLinks);
       const actions = el('div', { className: 'settings-modal-actions' });
       const closeBtn = el('button', { className: 'btn-action' }, 'Close');
       closeBtn.onclick = () => { overlay.remove(); onClose && onClose(); };
@@ -2530,8 +2535,8 @@
       panel.innerHTML = '';
       if (projectsViewMode === 'accordion') projectsViewMode = 'cards';
       const creatorId = getCreatorId();
-      const myProjects = projects.filter(p => (p.creatorId ?? null) === creatorId);
-      const otherProjects = projects.filter(p => (p.creatorId ?? null) !== creatorId);
+      const myProjects = projects.filter(p => projectIsMine(p, creatorId));
+      const otherProjects = projects.filter(p => !projectIsMine(p, creatorId));
 
       if (searchQuery && myProjects.length === 0 && otherProjects.length === 0) {
         panel.appendChild(el('p', { className: 'msg', style: 'color:#64748b' }, 'No matches for "' + searchQuery + '".'));
@@ -2739,8 +2744,8 @@
     function renderScoresPanel(panel, projects) {
       panel.innerHTML = '';
       const creatorId = getCreatorId();
-      const myProjects = projects.filter(p => (p.creatorId ?? null) === creatorId);
-      const otherProjects = projects.filter(p => (p.creatorId ?? null) !== creatorId);
+      const myProjects = projects.filter(p => projectIsMine(p, creatorId));
+      const otherProjects = projects.filter(p => !projectIsMine(p, creatorId));
       const hasAnyStack = myProjects.some(p => p.stacks && p.stacks.length > 0) || otherProjects.some(p => p.stacks && p.stacks.length > 0);
 
       if (searchQuery && !hasAnyStack) {
@@ -3296,7 +3301,7 @@
           (getReviewerDisplayName() ? '&reviewerName=' + encodeURIComponent(getReviewerDisplayName()) : '') +
           (searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '');
         const projects = await fetch(projectsUrl).then(r => r.json());
-        const myProjects = (Array.isArray(projects) ? projects : (projects?.projects || projects || [])).filter(p => (p.creatorId ?? null) === creatorId);
+        const myProjects = (Array.isArray(projects) ? projects : (projects?.projects || projects || [])).filter(p => projectIsMine(p, creatorId));
         projectsSection.innerHTML = '';
         projectsSection.appendChild(el('h3', { className: 'projects-section-title' }, 'My projects'));
         function makeProjectCard(p) {

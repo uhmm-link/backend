@@ -45,6 +45,7 @@ export function createUser(data: {
   const s = getState();
   const users = s.users ?? [];
   const userId = `user_${id()}`;
+  const hasOperator = users.some((u) => u.role === "operator");
   const user: StoredUser = {
     id: userId,
     email: data.email.trim().toLowerCase(),
@@ -52,6 +53,7 @@ export function createUser(data: {
     passwordSalt: data.passwordSalt,
     name: data.name?.trim(),
     userType: data.userType,
+    role: hasOperator ? undefined : "operator",
     createdAt: new Date().toISOString(),
   };
   persist({ ...s, users: [...users, user] });
@@ -65,6 +67,30 @@ export function getUserByEmail(email: string): StoredUser | undefined {
 
 export function getUserById(id: string): StoredUser | undefined {
   return (getState().users ?? []).find((u) => u.id === id);
+}
+
+export function isOperator(userId: string | null | undefined): boolean {
+  if (!userId) return false;
+  return getUserById(userId)?.role === "operator";
+}
+
+/** Give unowned projects and stacks to this account. */
+export function claimUnownedContent(userId: string): { projects: number; stacks: number } {
+  const s = getState();
+  let projectsClaimed = 0;
+  let stacksClaimed = 0;
+  const projects = s.projects.map((p) => {
+    if (p.creatorId) return p;
+    projectsClaimed += 1;
+    return { ...p, creatorId: userId };
+  });
+  const stacks = s.stacks.map((st) => {
+    if (st.creatorId) return st;
+    stacksClaimed += 1;
+    return { ...st, creatorId: userId };
+  });
+  if (projectsClaimed || stacksClaimed) persist({ ...s, projects, stacks });
+  return { projects: projectsClaimed, stacks: stacksClaimed };
 }
 
 export function createProject(label?: string, creatorId?: string | null): Project {
@@ -387,6 +413,9 @@ export function listProjectsWithStacksForUser(
 ): (Project & { stacks: (Stack & { scoreCount: number })[] })[] {
   const own = listProjectsWithStacks(userId);
   if (!userId?.trim()) return own;
+  const unowned = isOperator(userId)
+    ? listProjectsWithStacks().filter((p) => (p.creatorId ?? null) === null && !own.some((o) => o.id === p.id))
+    : [];
   const stackIdsReviewed = new Set<string>();
   const projectIdsByStack = new Map<string, string>();
   for (const sc of getState().scores ?? []) {
@@ -432,7 +461,7 @@ export function listProjectsWithStacksForUser(
       return { ...proj, stacks };
     })
     .filter((p): p is NonNullable<typeof p> => p !== null);
-  return [...own, ...reviewerProjects];
+  return [...own, ...unowned, ...reviewerProjects];
 }
 
 export function createCard(

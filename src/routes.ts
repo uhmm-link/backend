@@ -296,7 +296,8 @@ api.get("/projects", (req: Request, res: Response) => {
         projects = projects.filter((p) => p.id === projectId);
     }
     else if (section === "my" && creatorId) {
-        projects = projects.filter((p) => (p.creatorId ?? null) === creatorId);
+        const operator = store.isOperator(creatorId);
+        projects = projects.filter((p) => (p.creatorId ?? null) === creatorId || (operator && (p.creatorId ?? null) === null));
     }
     else if (section === "other" && creatorId) {
         projects = projects.filter((p) => (p.creatorId ?? null) !== creatorId);
