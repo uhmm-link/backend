@@ -222,6 +222,7 @@
       cursor: pointer;
     }
     .btn-action:hover { background: #cbd5e1; }
+    .link-password-btn { flex-shrink: 0; white-space: nowrap; }
     .btn-action.danger { background: #fecaca; color: #dc2626; }
     .btn-action.danger:hover { background: #fca5a5; }
     .project-content { margin-left: 20px; }
@@ -1201,6 +1202,36 @@
         modal.onclick = (e) => e.stopPropagation();
         overlay.appendChild(modal);
         document.body.appendChild(overlay);
+      };
+      return btn;
+    }
+
+    function makeLinkPasswordButton(stackId) {
+      const btn = el('button', { className: 'btn-action link-password-btn', type: 'button', title: 'Optional password before swiping' }, 'Link password');
+      btn.onclick = async (e) => {
+        if (e) e.stopPropagation();
+        let required = false;
+        try {
+          const info = await fetchJSON(API + '/stacks/' + stackId);
+          required = !!info.passwordRequired;
+        } catch (_) {}
+        const currentPassword = required ? window.prompt('Current link password') : '';
+        if (required && !currentPassword) return;
+        const next = window.prompt('New link password. Leave empty to remove it.', '');
+        if (next === null) return;
+        try {
+          const saved = await fetchJSON(API + '/stacks/' + stackId, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: next, currentPassword: currentPassword || undefined })
+          });
+          if (saved.token) localStorage.setItem('uhmm_stack_access_' + stackId, saved.token);
+          else localStorage.removeItem('uhmm_stack_access_' + stackId);
+          btn.textContent = next.trim() ? 'Password on' : 'Link password';
+          alert(next.trim() ? 'Link password saved. Reviewers enter it before their name.' : 'Link password removed.');
+        } catch (_) {
+          alert('Could not update the link password.');
+        }
       };
       return btn;
     }
@@ -2439,31 +2470,7 @@
           copyIcon.onclick = () => { navigator.clipboard.writeText(reviewUrl); copyIcon.textContent = '✓'; setTimeout(() => { copyIcon.textContent = '📋'; }, 800); };
           linkRowContainer.appendChild(copyIcon);
           linkRowContainer.appendChild(makeQRCodeButton(reviewUrl));
-          const passwordBtn = el('button', { className: 'btn-action', type: 'button', title: 'Optional password before swiping' }, 'Link password');
-          passwordBtn.onclick = async () => {
-            let required = false;
-            try {
-              const info = await fetchJSON(API + '/stacks/' + stack.id);
-              required = !!info.passwordRequired;
-            } catch (_) {}
-            const currentPassword = required ? window.prompt('Current link password') : '';
-            if (required && !currentPassword) return;
-            const next = window.prompt('New link password. Leave empty to remove it.', '');
-            if (next === null) return;
-            try {
-              const saved = await fetchJSON(API + '/stacks/' + stack.id, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password: next, currentPassword: currentPassword || undefined })
-              });
-              if (saved.token) localStorage.setItem('uhmm_stack_access_' + stack.id, saved.token);
-              else localStorage.removeItem('uhmm_stack_access_' + stack.id);
-              alert(next.trim() ? 'Link password saved. Reviewers enter it before their name.' : 'Link password removed.');
-            } catch (err) {
-              alert('Could not update the link password.');
-            }
-          };
-          linkRowContainer.appendChild(passwordBtn);
+          linkRowContainer.appendChild(makeLinkPasswordButton(stack.id));
         }
         if (stackCards.length > 0) {
           if (projectsViewMode === 'cards') {
@@ -4729,6 +4736,7 @@
         copyIcon.onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(reviewUrl); copyIcon.textContent = '✓'; setTimeout(() => { copyIcon.textContent = '📋'; }, 800); };
         stackActions.appendChild(copyIcon);
         stackActions.appendChild(makeQRCodeButton(reviewUrl));
+        stackActions.appendChild(makeLinkPasswordButton(stack.id));
       }
       header.appendChild(stackActions);
       header.appendChild(chevron);
@@ -4938,6 +4946,7 @@
         copyIcon.onclick = (e) => { e.stopPropagation(); navigator.clipboard.writeText(reviewUrl); copyIcon.textContent = '✓'; setTimeout(() => { copyIcon.textContent = '📋'; }, 800); };
         stackActions.appendChild(copyIcon);
         stackActions.appendChild(makeQRCodeButton(reviewUrl));
+        stackActions.appendChild(makeLinkPasswordButton(stack.id));
       }
       header.appendChild(stackActions);
       header.appendChild(chevron);
